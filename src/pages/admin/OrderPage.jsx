@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import {
-  Plus,
   Eye,
   Calendar,
   X,
@@ -9,10 +8,13 @@ import {
   MapPin,
   FileText,
   CheckCircle2,
-  QrCode,
-  Banknote,
+  Truck,
+  Store,
+  Image as ImageIcon,
 } from 'lucide-react';
-import { dummyOrders } from '../../data/dummyData';
+import api from '../../api/axios';
+
+const STORAGE_URL = 'http://127.0.0.1:8000/storage';
 
 export default function OrderPage() {
   const { searchQuery = '' } = useOutletContext() || {};
@@ -21,102 +23,63 @@ export default function OrderPage() {
   const [activeStatus, setActiveStatus] = useState('semua');
   const [filterDate, setFilterDate] = useState('');
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
-  // State form tambah pesanan manual (dari kasir/WA)
-  const [newOrderForm, setNewOrderForm] = useState({
-    customer_name: '',
-    customer_phone: '',
-    delivery_date: '',
-    payment_method: 'cod',
-    items_summary: '',
-    total_price: '',
-    notes: '',
-  });
-
-  // Muat pesanan dari localStorage (hasil checkout landing page) + dummyOrders
-  useEffect(() => {
-    const savedOrders = JSON.parse(localStorage.getItem('orders') || '[]');
-    setOrders([...savedOrders, ...dummyOrders]);
-  }, []);
-
-  // Simpan perubahan status ke localStorage jika pesanan berasal dari checkout pelanggan
-  const handleStatusChange = (orderId, newStatus) => {
-    const updatedAll = orders.map((order) =>
-      order.id === orderId ? { ...order, status: newStatus } : order
-    );
-    setOrders(updatedAll);
-
-    // Update juga di localStorage agar sinkron dengan Dashboard & Pantau Pesanan
-    const savedOrders = JSON.parse(localStorage.getItem('orders') || '[]');
-    const updatedSaved = savedOrders.map((order) =>
-      order.id === orderId ? { ...order, status: newStatus } : order
-    );
-    localStorage.setItem('orders', JSON.stringify(updatedSaved));
-
-    if (selectedOrder && selectedOrder.id === orderId) {
-      setSelectedOrder({ ...selectedOrder, status: newStatus });
+  const fetchOrders = async () => {
+    setIsLoading(true);
+    try {
+      const response = await api.get('/orders');
+      const list = Array.isArray(response.data)
+        ? response.data
+        : response.data?.data || [];
+      setOrders(list);
+    } catch (error) {
+      console.error('Gagal mengambil daftar pesanan:', error);
+    } finally {
+      setIsLoading(false);
     }
   };
 
-  // Tambah pesanan manual oleh admin
-  const handleCreateManualOrder = (e) => {
-    e.preventDefault();
-    const randomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  useEffect(() => {
+    fetchOrders();
+  }, []);
 
-    const created = {
-      id: Date.now(),
-      invoice_number: `INV-${today}-${randomCode}`,
-      customer_name: newOrderForm.customer_name,
-      customer_phone: newOrderForm.customer_phone,
-      delivery_date: newOrderForm.delivery_date,
-      payment_method: newOrderForm.payment_method,
-      payment_status: newOrderForm.payment_method === 'qris' ? 'lunas' : 'cod',
-      address: 'Pesanan Manual / Kasir Toko',
-      notes: newOrderForm.notes,
-      total_price: Number(newOrderForm.total_price),
-      status: 'pending',
-      items: [
-        {
-          id: 1,
-          product: { name: newOrderForm.items_summary },
-          quantity: 1,
-          price: Number(newOrderForm.total_price),
-        },
-      ],
-    };
+  const handleStatusChange = async (orderId, newStatus) => {
+    try {
+      await api.patch(`/orders/${orderId}/status`, { status: newStatus });
 
-    const savedOrders = JSON.parse(localStorage.getItem('orders') || '[]');
-    localStorage.setItem('orders', JSON.stringify([created, ...savedOrders]));
-    setOrders([created, ...orders]);
-    setIsAddModalOpen(false);
-    setNewOrderForm({
-      customer_name: '',
-      customer_phone: '',
-      delivery_date: '',
-      payment_method: 'cod',
-      items_summary: '',
-      total_price: '',
-      notes: '',
-    });
+      setOrders((prev) =>
+        prev.map((order) =>
+          order.id === orderId ? { ...order, status: newStatus } : order
+        )
+      );
+
+      if (selectedOrder && selectedOrder.id === orderId) {
+        setSelectedOrder((prev) => ({ ...prev, status: newStatus }));
+      }
+    } catch (error) {
+      alert(
+        error.response?.data?.message || 'Gagal memperbarui status pesanan.'
+      );
+    }
   };
 
-  // Filter daftar pesanan berdasarkan tab status, tanggal, dan search bar atas
   const filteredOrders = orders.filter((order) => {
     const matchStatus =
       activeStatus === 'semua' ? true : order.status === activeStatus;
-    const matchDate = filterDate ? order.delivery_date === filterDate : true;
-    const matchSearch =
-      order.invoice_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      order.customer_name.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchDate = filterDate ? order.pickup_date === filterDate : true;
+
+    const invoice = (order.invoice_code || '').toLowerCase();
+    const customer = (order.user?.name || '').toLowerCase();
+    const q = searchQuery.toLowerCase();
+    const matchSearch = invoice.includes(q) || customer.includes(q);
 
     return matchStatus && matchDate && matchSearch;
   });
 
   const statusTabs = [
     { key: 'semua', label: 'Semua' },
-    { key: 'pending', label: 'Baru' },
+    { key: 'menunggu', label: 'Menunggu' },
     { key: 'diproses', label: 'Diproses' },
     { key: 'selesai', label: 'Selesai' },
     { key: 'batal', label: 'Batal' },
@@ -129,7 +92,7 @@ export default function OrderPage() {
       case 'diproses':
         return 'bg-amber-100 text-amber-800 border-amber-200';
       case 'batal':
-        return 'bg-red-100 text-red-700 border-red-200';
+        return 'bg-rose-100 text-rose-700 border-rose-200';
       default:
         return 'bg-blue-100 text-blue-700 border-blue-200';
     }
@@ -138,29 +101,17 @@ export default function OrderPage() {
   return (
     <div className="space-y-6">
       {/* Header Halaman */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-serif text-3xl font-bold text-espresso">
-            Pesanan Masuk
-          </h1>
-          <p className="text-xs text-espresso/65 mt-1">
-            Kelola pesanan pelanggan dari website maupun pesanan manual toko
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setIsAddModalOpen(true)}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-mauve text-cream text-xs font-semibold hover:bg-espresso transition cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Tambah Pesanan</span>
-        </button>
+      <div>
+        <h1 className="font-serif text-3xl font-bold text-espresso">
+          Pesanan Masuk
+        </h1>
+        <p className="text-xs text-espresso/65 mt-1">
+          Kelola seluruh pesanan pelanggan dan perbarui progres produksinya
+        </p>
       </div>
 
       {/* Bar Filter Status & Tanggal */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        {/* Tab Filter Status */}
         <div className="flex flex-wrap items-center gap-2">
           {statusTabs.map((tab) => (
             <button
@@ -219,14 +170,20 @@ export default function OrderPage() {
                 <th className="py-3 px-3 font-semibold">No. Invoice</th>
                 <th className="py-3 px-3 font-semibold">Pelanggan</th>
                 <th className="py-3 px-3 font-semibold">Tanggal Ambil</th>
-                <th className="py-3 px-3 font-semibold">Pembayaran</th>
+                <th className="py-3 px-3 font-semibold">Metode</th>
                 <th className="py-3 px-3 font-semibold">Total</th>
                 <th className="py-3 px-3 font-semibold">Status</th>
                 <th className="py-3 px-3 font-semibold text-center">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-espresso/10">
-              {filteredOrders.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan="7" className="py-10 text-center text-espresso/60">
+                    Memuat data pesanan...
+                  </td>
+                </tr>
+              ) : filteredOrders.length === 0 ? (
                 <tr>
                   <td colSpan="7" className="py-10 text-center text-espresso/60">
                     Tidak ada pesanan yang sesuai filter.
@@ -236,38 +193,31 @@ export default function OrderPage() {
                 filteredOrders.map((order) => (
                   <tr key={order.id} className="hover:bg-cream/60 transition">
                     <td className="py-3.5 px-3 font-bold text-espresso">
-                      {order.invoice_number}
+                      {order.invoice_code}
                     </td>
                     <td className="py-3.5 px-3">
                       <p className="font-semibold text-espresso">
-                        {order.customer_name}
+                        {order.user?.name || 'Pelanggan'}
                       </p>
                       <p className="text-[10px] text-espresso/60">
-                        {order.customer_phone || '-'}
+                        {order.user?.phone || '-'}
                       </p>
                     </td>
                     <td className="py-3.5 px-3 text-espresso/80">
-                      {order.delivery_date || '-'}
+                      {order.pickup_date || '-'}
                     </td>
                     <td className="py-3.5 px-3">
-                      <div className="flex flex-col items-start gap-1">
-                        <span className="uppercase text-[10px] font-bold px-2 py-0.5 rounded bg-cream border border-espresso/15 text-espresso">
-                          {order.payment_method || 'COD'}
-                        </span>
-                        {order.payment_method === 'qris' && (
-                          <span
-                            className={`text-[10px] font-semibold ${
-                              order.payment_status === 'lunas'
-                                ? 'text-sage'
-                                : 'text-amber-700'
-                            }`}
-                          >
-                            {order.payment_status === 'lunas'
-                              ? '● Lunas'
-                              : '● Menunggu'}
-                          </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-cream border border-espresso/15 text-espresso">
+                        {order.fulfillment_method === 'diantar' ? (
+                          <>
+                            <Truck className="w-3 h-3 text-mauve" /> Diantar
+                          </>
+                        ) : (
+                          <>
+                            <Store className="w-3 h-3 text-mauve" /> Ambil Sendiri
+                          </>
                         )}
-                      </div>
+                      </span>
                     </td>
                     <td className="py-3.5 px-3 font-bold text-espresso">
                       Rp {Number(order.total_price).toLocaleString('id-ID')}
@@ -282,7 +232,7 @@ export default function OrderPage() {
                           order.status
                         )}`}
                       >
-                        <option value="pending">Baru</option>
+                        <option value="menunggu">Menunggu</option>
                         <option value="diproses">Diproses</option>
                         <option value="selesai">Selesai</option>
                         <option value="batal">Batal</option>
@@ -313,14 +263,14 @@ export default function OrderPage() {
             onClick={() => setSelectedOrder(null)}
             className="fixed inset-0 bg-espresso/45 backdrop-blur-xs"
           />
-          <div className="relative z-10 w-full max-w-md bg-alabaster rounded-3xl p-6 border border-espresso/15 shadow-2xl space-y-5">
+          <div className="relative z-10 w-full max-w-md bg-alabaster rounded-3xl p-6 border border-espresso/15 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-espresso/10 pb-3">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-mauve">
                   Detail Pesanan
                 </p>
                 <h3 className="font-serif text-xl font-bold text-espresso">
-                  {selectedOrder.invoice_number}
+                  {selectedOrder.invoice_code}
                 </h3>
               </div>
               <button
@@ -335,9 +285,9 @@ export default function OrderPage() {
             {/* Info Pelanggan */}
             <div className="p-4 rounded-2xl bg-cream space-y-2 text-xs">
               <div className="flex justify-between">
-                <span className="text-espresso/60">Nama Pelanggan</span>
+                <span className="text-espresso/60">Akun Pelanggan</span>
                 <span className="font-bold text-espresso">
-                  {selectedOrder.customer_name}
+                  {selectedOrder.user?.name || '-'}
                 </span>
               </div>
               <div className="flex justify-between items-center">
@@ -345,39 +295,46 @@ export default function OrderPage() {
                   <Phone className="w-3 h-3" /> WhatsApp
                 </span>
                 <span className="font-semibold text-espresso">
-                  {selectedOrder.customer_phone || '-'}
+                  {selectedOrder.user?.phone || '-'}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-espresso/60">Tanggal Ambil</span>
                 <span className="font-semibold text-espresso">
-                  {selectedOrder.delivery_date || '-'}
+                  {selectedOrder.pickup_date || '-'}
                 </span>
               </div>
-              <div className="flex justify-between items-center">
-                <span className="text-espresso/60 flex items-center gap-1">
-                  {selectedOrder.payment_method === 'qris' ? (
-                    <QrCode className="w-3 h-3" />
-                  ) : (
-                    <Banknote className="w-3 h-3" />
-                  )}{' '}
-                  Metode Bayar
-                </span>
-                <span className="font-bold uppercase text-espresso">
-                  {selectedOrder.payment_method || 'COD'}{' '}
-                  {selectedOrder.payment_status === 'lunas' ? '(Lunas)' : ''}
+              <div className="flex justify-between">
+                <span className="text-espresso/60">Pengambilan</span>
+                <span className="font-bold text-espresso">
+                  {selectedOrder.fulfillment_method === 'diantar'
+                    ? 'Diantar Kurir'
+                    : 'Ambil di Toko'}
                 </span>
               </div>
-              {selectedOrder.address && (
+              {selectedOrder.delivery_address && (
                 <div className="pt-1.5 border-t border-espresso/10 flex items-start gap-1.5 text-espresso/80">
                   <MapPin className="w-3.5 h-3.5 text-mauve shrink-0 mt-0.5" />
-                  <span>{selectedOrder.address}</span>
+                  <span>{selectedOrder.delivery_address}</span>
                 </div>
               )}
               {selectedOrder.notes && (
-                <div className="flex items-start gap-1.5 text-espresso/80">
+                <div className="pt-1.5 border-t border-espresso/10 flex items-start gap-1.5 text-espresso/80">
                   <FileText className="w-3.5 h-3.5 text-mauve shrink-0 mt-0.5" />
-                  <span>Catatan: {selectedOrder.notes}</span>
+                  <span>{selectedOrder.notes}</span>
+                </div>
+              )}
+              {selectedOrder.payment_proof && (
+                <div className="pt-1.5 border-t border-espresso/10">
+                  <a
+                    href={`${STORAGE_URL}/${selectedOrder.payment_proof}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-mauve font-semibold hover:underline"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    Lihat Bukti Pembayaran
+                  </a>
                 </div>
               )}
             </div>
@@ -397,13 +354,14 @@ export default function OrderPage() {
                       </p>
                       <p className="text-[10px] text-espresso/60">
                         {item.quantity}x @ Rp{' '}
-                        {Number(item.price || 0).toLocaleString('id-ID')}
+                        {Number(item.product?.price || 0).toLocaleString('id-ID')}
                       </p>
                     </div>
                     <p className="font-bold text-espresso">
                       Rp{' '}
-                      {(
-                        Number(item.price || 0) * Number(item.quantity || 1)
+                      {Number(
+                        item.subtotal ??
+                          Number(item.product?.price || 0) * item.quantity
                       ).toLocaleString('id-ID')}
                     </p>
                   </div>
@@ -432,145 +390,6 @@ export default function OrderPage() {
               )}
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Modal Tambah Pesanan Manual */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            onClick={() => setIsAddModalOpen(false)}
-            className="fixed inset-0 bg-espresso/45 backdrop-blur-xs"
-          />
-          <form
-            onSubmit={handleCreateManualOrder}
-            className="relative z-10 w-full max-w-md bg-alabaster rounded-3xl p-6 border border-espresso/15 shadow-2xl space-y-4 text-xs"
-          >
-            <div className="flex items-center justify-between border-b border-espresso/10 pb-3">
-              <h3 className="font-serif text-xl font-bold text-espresso">
-                Tambah Pesanan Manual
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsAddModalOpen(false)}
-                className="w-8 h-8 rounded-full border border-espresso/20 flex items-center justify-center text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="block font-semibold mb-1">Nama Pelanggan</label>
-                <input
-                  type="text"
-                  required
-                  value={newOrderForm.customer_name}
-                  onChange={(e) =>
-                    setNewOrderForm({ ...newOrderForm, customer_name: e.target.value })
-                  }
-                  placeholder="Contoh: Ibu Ani"
-                  className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">No. WhatsApp</label>
-                  <input
-                    type="tel"
-                    required
-                    value={newOrderForm.customer_phone}
-                    onChange={(e) =>
-                      setNewOrderForm({
-                        ...newOrderForm,
-                        customer_phone: e.target.value,
-                      })
-                    }
-                    placeholder="0812..."
-                    className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Tanggal Ambil</label>
-                  <input
-                    type="date"
-                    required
-                    value={newOrderForm.delivery_date}
-                    onChange={(e) =>
-                      setNewOrderForm({
-                        ...newOrderForm,
-                        delivery_date: e.target.value,
-                      })
-                    }
-                    className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold mb-1">Detail Kue Dipesan</label>
-                <input
-                  type="text"
-                  required
-                  value={newOrderForm.items_summary}
-                  onChange={(e) =>
-                    setNewOrderForm({ ...newOrderForm, items_summary: e.target.value })
-                  }
-                  placeholder="Contoh: 2 Box Nastar Premium, 1 Lapis Legit"
-                  className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">Total Harga (Rp)</label>
-                  <input
-                    type="number"
-                    required
-                    value={newOrderForm.total_price}
-                    onChange={(e) =>
-                      setNewOrderForm({ ...newOrderForm, total_price: e.target.value })
-                    }
-                    placeholder="150000"
-                    className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Metode Bayar</label>
-                  <select
-                    value={newOrderForm.payment_method}
-                    onChange={(e) =>
-                      setNewOrderForm({
-                        ...newOrderForm,
-                        payment_method: e.target.value,
-                      })
-                    }
-                    className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
-                  >
-                    <option value="cod">COD / Tunai</option>
-                    <option value="qris">QRIS</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-2 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsAddModalOpen(false)}
-                className="px-4 py-2 rounded-full border border-espresso/20 text-espresso hover:bg-cream cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-full bg-espresso text-cream font-semibold hover:bg-mauve transition cursor-pointer"
-              >
-                Simpan Pesanan
-              </button>
-            </div>
-          </form>
         </div>
       )}
     </div>

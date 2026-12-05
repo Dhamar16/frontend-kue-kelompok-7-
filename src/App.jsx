@@ -10,6 +10,7 @@ import SimulasiQris from './pages/landing/SimulasiQris';
 // Authentication
 import LoginPage from './auth/LoginPage';
 import RegisterPage from './auth/Register';
+import ForgotPasswordPage from './auth/ForgotPassword';
 
 // Shared Profile & Settings Pages
 import UserProfilePage from './components/common/UserPofile';
@@ -36,6 +37,7 @@ export default function App() {
         {/* Authentication */}
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/admin/login" element={<LoginPage />} />
 
         {/* Redirect Admin */}

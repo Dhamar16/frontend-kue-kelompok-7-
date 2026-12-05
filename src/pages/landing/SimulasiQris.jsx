@@ -1,36 +1,58 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, QrCode, ArrowLeft, ShieldCheck } from 'lucide-react';
 import logo from '../../assets/logo.png';
+import api from '../../api/axios';
 
 export default function SimulasiQris() {
   const { invoice } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const [isPaid, setIsPaid] = useState(false);
 
-  // Ambil data dari localStorage atau dari query URL (untuk scan HP lintas perangkat)
-  const orders = JSON.parse(localStorage.getItem('orders') || '[]');
-  const targetOrder = orders.find((o) => o.invoice_number === invoice);
+  const [orderData, setOrderData] = useState(null);
+  const [isPaid, setIsPaid] = useState(false);
+  const [isPaying, setIsPaying] = useState(false);
+
+  // Ambil detail tagihan asli dari Laravel berdasarkan invoice_code
+  useEffect(() => {
+    const fetchInvoice = async () => {
+      try {
+        const res = await api.get(`/orders/invoice/${invoice}`);
+        const data = res.data;
+        setOrderData(data);
+        if (data?.status === 'diproses' || data?.status === 'selesai') {
+          setIsPaid(true);
+        }
+      } catch (error) {
+        console.error('Gagal memuat detail invoice:', error);
+      }
+    };
+
+    if (invoice) fetchInvoice();
+  }, [invoice]);
 
   const displayTotal =
-    targetOrder?.total_price ?? Number(searchParams.get('total') || 0);
+    orderData?.total_price ?? Number(searchParams.get('total') || 0);
   const displayName =
-    targetOrder?.customer_name || searchParams.get('nama') || 'Pelanggan';
+    orderData?.user?.name || searchParams.get('nama') || 'Pelanggan';
 
-  const handleSimulatePay = () => {
-    const updatedOrders = orders.map((order) =>
-      order.invoice_number === invoice
-        ? { ...order, payment_status: 'lunas', status: 'diproses' }
-        : order
-    );
-    localStorage.setItem('orders', JSON.stringify(updatedOrders));
-    setIsPaid(true);
+  const handleSimulatePay = async () => {
+    setIsPaying(true);
+    try {
+      await api.post(`/orders/invoice/${invoice}/simulate-pay`);
+      setIsPaid(true);
+    } catch (error) {
+      alert(
+        error.response?.data?.message ||
+          'Gagal memproses simulasi pembayaran QRIS.'
+      );
+    } finally {
+      setIsPaying(false);
+    }
   };
 
   return (
     <div className="min-h-screen bg-cream flex items-center justify-center p-4">
-      {/* Kartu Utama: flex-col agar tersusun vertikal rapi di tengah */}
       <div className="w-full max-w-sm bg-alabaster rounded-3xl p-6 sm:p-8 shadow-lg border border-espresso/15 flex flex-col items-center text-center space-y-5">
         {/* Logo & Badge */}
         <div className="flex flex-col items-center space-y-2.5">
@@ -73,14 +95,15 @@ export default function SimulasiQris() {
         </div>
 
         {/* Tombol Bayar / Notifikasi Sukses */}
-        {!isPaid && targetOrder?.payment_status !== 'lunas' ? (
+        {!isPaid ? (
           <div className="w-full space-y-2.5">
             <button
               type="button"
+              disabled={isPaying}
               onClick={handleSimulatePay}
-              className="w-full py-3.5 rounded-full bg-espresso text-cream font-semibold text-xs hover:bg-mauve transition cursor-pointer shadow-xs"
+              className="w-full py-3.5 rounded-full bg-espresso text-cream font-semibold text-xs hover:bg-mauve transition cursor-pointer shadow-xs disabled:opacity-60"
             >
-              Bayar Sekarang
+              {isPaying ? 'Memverifikasi Pembayaran...' : 'Bayar Sekarang'}
             </button>
             <p className="text-[10px] text-espresso/55 flex items-center justify-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-sage shrink-0" />

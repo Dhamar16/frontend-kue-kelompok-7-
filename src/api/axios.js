@@ -1,7 +1,10 @@
 import axios from 'axios';
 
+const currentHost = window.location.hostname || '127.0.0.1';
+const apiBaseUrl = import.meta.env.VITE_API_URL || `http://${currentHost}:8000/api`;
+
 const api = axios.create({
-  baseURL: 'http://127.0.0.1:8000/api',
+  baseURL: apiBaseUrl,
   headers: { Accept: 'application/json' },
 });
 

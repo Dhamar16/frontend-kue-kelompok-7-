@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, ArrowLeft, CakeSlice } from 'lucide-react';
-import logo from '../assets/logo.png'
+import { Eye, EyeOff, ArrowLeft } from 'lucide-react';
+import logo from '../assets/logo.png';
+import api from '../api/axios';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -15,12 +16,13 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
-  const handleRegister = (e) => {
+  const handleRegister = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -34,26 +36,31 @@ export default function RegisterPage() {
       return;
     }
 
-    // Simpan akun dummy pelanggan & langsung login otomatis
-    localStorage.setItem('token', 'dummy-customer-token');
-    localStorage.setItem(
-      'user',
-      JSON.stringify({
+    setIsLoading(true);
+    try {
+      await api.post('/register', {
         name: form.name,
-        whatsapp: form.whatsapp,
+        phone: form.whatsapp,
         email: form.email,
-        role: 'customer',
-      })
-    );
+        password: form.password,
+        password_confirmation: form.confirmPassword,
+      });
 
-    navigate('/');
+      alert('Pendaftaran akun berhasil! Silakan masuk menggunakan email dan password Anda.');
+      navigate('/login');
+    } catch (error) {
+      const msg =
+        error.response?.data?.message ||
+        'Gagal mendaftarkan akun. Periksa kembali data Anda.';
+      setErrorMsg(msg);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
     <div className="min-h-screen bg-cream flex items-center justify-center p-4 md:p-8">
-      {/* Kartu Utama: 2 Kolom Kiri (Mauve) & Kanan (Alabaster) */}
       <div className="w-full max-w-4xl bg-alabaster rounded-3xl shadow-md overflow-hidden grid grid-cols-1 md:grid-cols-12 border border-espresso/15">
-        
         {/* Panel Kiri: Branding */}
         <div className="md:col-span-5 bg-mauve text-cream p-8 flex flex-col justify-between min-h-[260px] md:min-h-[540px]">
           <div>
@@ -85,7 +92,7 @@ export default function RegisterPage() {
           </p>
         </div>
 
-        {/* Panel Kanan: Form Register Vertikal */}
+        {/* Panel Kanan: Form Register */}
         <div className="md:col-span-7 p-8 sm:p-10 flex flex-col justify-center">
           <div className="mb-5">
             <h2 className="font-serif text-3xl font-bold text-espresso">
@@ -103,7 +110,6 @@ export default function RegisterPage() {
           )}
 
           <form onSubmit={handleRegister} className="space-y-3.5 text-xs w-full">
-            {/* Nama Lengkap */}
             <div>
               <label className="block font-semibold text-espresso mb-1">
                 Nama Lengkap
@@ -119,7 +125,6 @@ export default function RegisterPage() {
               />
             </div>
 
-            {/* No. WhatsApp & Email (2 Kolom Sejajar) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold text-espresso mb-1">
@@ -138,11 +143,12 @@ export default function RegisterPage() {
 
               <div>
                 <label className="block font-semibold text-espresso mb-1">
-                  Email <span className="text-espresso/45 font-normal">(Opsional)</span>
+                  Email
                 </label>
                 <input
                   type="email"
                   name="email"
+                  required
                   value={form.email}
                   onChange={handleChange}
                   placeholder="nama@email.com"
@@ -151,7 +157,6 @@ export default function RegisterPage() {
               </div>
             </div>
 
-            {/* Password & Konfirmasi Password (2 Kolom Sejajar) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold text-espresso mb-1">
@@ -202,13 +207,13 @@ export default function RegisterPage() {
               </div>
             </div>
 
-            {/* Tombol Daftar */}
             <div className="pt-2">
               <button
                 type="submit"
-                className="w-full py-3 rounded-full bg-espresso text-cream font-semibold text-xs hover:bg-mauve transition cursor-pointer"
+                disabled={isLoading}
+                className="w-full py-3 rounded-full bg-espresso text-cream font-semibold text-xs hover:bg-mauve transition cursor-pointer disabled:opacity-60"
               >
-                Daftar Sekarang
+                {isLoading ? 'Mendaftarkan Akun...' : 'Daftar Sekarang'}
               </button>
             </div>
           </form>
@@ -223,7 +228,6 @@ export default function RegisterPage() {
             </Link>
           </p>
         </div>
-
       </div>
     </div>
   );

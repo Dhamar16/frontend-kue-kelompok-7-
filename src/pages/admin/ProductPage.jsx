@@ -1,54 +1,126 @@
 import { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Plus, Pencil, Trash2, X, Image as ImageIcon } from 'lucide-react';
-import { dummyProducts, dummyCategories } from '../../data/dummyData';
+import api from '../../api/axios';
+
+const STORAGE_URL = 'http://127.0.0.1:8000/storage';
+const FALLBACK_IMAGE =
+  'https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=600&q=80';
+
+// Helper untuk mengubah path gambar Laravel menjadi URL penuh
+const getImageUrl = (imagePath) => {
+  if (!imagePath) return FALLBACK_IMAGE;
+  if (imagePath.startsWith('http') || imagePath.startsWith('blob:')) {
+    return imagePath;
+  }
+  return `${STORAGE_URL}/${imagePath}`;
+};
 
 export default function ProductPage() {
   const { searchQuery = '' } = useOutletContext() || {};
 
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const [activeCategory, setActiveCategory] = useState('semua');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
 
   const [formData, setFormData] = useState({
     name: '',
-    category_id: 1,
+    category_id: '',
     price: '',
     description: '',
-    image: '',
-    is_available: true,
+    imageFile: null,
+    imagePreview: '',
+    status: 'tersedia',
   });
 
-  useEffect(() => {
-    const savedProducts = JSON.parse(localStorage.getItem('products') || 'null');
-    const savedCategories = JSON.parse(localStorage.getItem('categories') || 'null');
-    setProducts(savedProducts || dummyProducts);
-    setCategories(savedCategories || dummyCategories);
-  }, []);
+  // Ambil data produk dan kategori dari API Laravel
+  const fetchData = async () => {
+    setIsLoading(true);
+    try {
+      const [prodRes, catRes] = await Promise.all([
+        api.get('/products'),
+        api.get('/categories'),
+      ]);
 
-  const syncProducts = (updatedList) => {
-    setProducts(updatedList);
-    localStorage.setItem('products', JSON.stringify(updatedList));
+      const prodList = Array.isArray(prodRes.data)
+        ? prodRes.data
+        : prodRes.data?.data || [];
+      const catList = Array.isArray(catRes.data)
+        ? catRes.data
+        : catRes.data?.data || [];
+
+      setProducts(prodList);
+      setCategories(catList);
+    } catch (error) {
+      console.error('Gagal memuat data produk:', error);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleToggleAvailable = (id) => {
-    const updated = products.map((item) =>
-      item.id === id ? { ...item, is_available: !item.is_available } : item
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  // Sinkronkan category_id otomatis jika modal tambah terbuka dan categories sudah tersedia
+  useEffect(() => {
+    if (
+      isModalOpen &&
+      !editingProduct &&
+      !formData.category_id &&
+      categories.length > 0
+    ) {
+      setFormData((prev) => ({
+        ...prev,
+        category_id: categories[0].id,
+      }));
+    }
+  }, [isModalOpen, editingProduct, categories, formData.category_id]);
+
+  // Toggle status 'tersedia' <-> 'habis' menggunakan POST /products/{id}
+  const handleToggleAvailable = async (product) => {
+    const newStatus = product.status === 'tersedia' ? 'habis' : 'tersedia';
+
+    // Update UI secara optimis
+    setProducts((prev) =>
+      prev.map((item) =>
+        item.id === product.id ? { ...item, status: newStatus } : item
+      )
     );
-    syncProducts(updated);
+
+    try {
+      await api.post(`/products/${product.id}`, {
+        category_id: product.category_id,
+        name: product.name,
+        description: product.description || '',
+        price: product.price,
+        status: newStatus,
+      });
+    } catch (error) {
+      console.error('Gagal mengubah status ketersediaan:', error);
+      fetchData();
+      const msg =
+        error.response?.data?.message ||
+        'Gagal memperbarui status ketersediaan produk.';
+      alert(msg);
+    }
   };
 
   const openAddModal = () => {
     setEditingProduct(null);
     setFormData({
       name: '',
-      category_id: categories[0]?.id || 1,
+      category_id: categories[0]?.id || '',
       price: '',
       description: '',
-      image: '',
-      is_available: true,
+      imageFile: null,
+      imagePreview: '',
+      status: 'tersedia',
     });
     setIsModalOpen(true);
   };
@@ -57,53 +129,90 @@ export default function ProductPage() {
     setEditingProduct(product);
     setFormData({
       name: product.name,
-      category_id: product.category_id,
+      category_id: product.category_id || categories[0]?.id || '',
       price: product.price,
       description: product.description || '',
-      image: product.image || '',
-      is_available: product.is_available,
+      imageFile: null,
+      imagePreview: product.image ? getImageUrl(product.image) : '',
+      status: product.status || 'tersedia',
     });
     setIsModalOpen(true);
   };
 
-  const handleSaveProduct = (e) => {
-    e.preventDefault();
-    const selectedCat = categories.find(
-      (c) => Number(c.id) === Number(formData.category_id)
-    );
-
-    if (editingProduct) {
-      const updated = products.map((p) =>
-        p.id === editingProduct.id
-          ? {
-              ...p,
-              ...formData,
-              category_id: Number(formData.category_id),
-              category: { name: selectedCat?.name || 'Kue' },
-              price: Number(formData.price),
-            }
-          : p
-      );
-      syncProducts(updated);
-    } else {
-      const newProduct = {
-        id: Date.now(),
-        ...formData,
-        category_id: Number(formData.category_id),
-        category: { name: selectedCat?.name || 'Kue' },
-        price: Number(formData.price),
-        image:
-          formData.image ||
-          'https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=600&q=80',
-      };
-      syncProducts([newProduct, ...products]);
+  const handleFileChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      setFormData((prev) => ({
+        ...prev,
+        imageFile: file,
+        imagePreview: URL.createObjectURL(file),
+      }));
     }
-    setIsModalOpen(false);
   };
 
-  const handleDeleteProduct = (id) => {
+  const handleSaveProduct = async (e) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+
+    const selectedCategoryId = formData.category_id || categories[0]?.id;
+
+    if (!selectedCategoryId) {
+      alert('Kategori belum tersedia. Silakan tambahkan kategori terlebih dahulu.');
+      setIsSubmitting(false);
+      return;
+    }
+
+    try {
+      // Gunakan FormData agar file gambar bisa terkirim ke Laravel
+      const payload = new FormData();
+      payload.append('category_id', Number(selectedCategoryId));
+      payload.append('name', formData.name);
+      payload.append('price', Number(formData.price));
+      payload.append('status', formData.status);
+
+      if (formData.description) {
+        payload.append('description', formData.description);
+      }
+
+      // Hanya kirim field 'image' jika user benar-benar memilih file baru
+      if (formData.imageFile) {
+        payload.append('image', formData.imageFile);
+      }
+
+      const config = {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      };
+
+      if (editingProduct) {
+        await api.post(`/products/${editingProduct.id}`, payload, config);
+      } else {
+        await api.post('/products', payload, config);
+      }
+
+      await fetchData();
+      setIsModalOpen(false);
+    } catch (error) {
+      const msg =
+        error.response?.data?.message ||
+        'Gagal menyimpan data kue. Pastikan ukuran gambar maksimal 2MB (JPG/PNG/WEBP).';
+      alert(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteProduct = async (id) => {
     if (!window.confirm('Yakin ingin menghapus kue ini dari daftar?')) return;
-    syncProducts(products.filter((p) => p.id !== id));
+
+    try {
+      await api.delete(`/products/${id}`);
+      setProducts((prev) => prev.filter((p) => p.id !== id));
+    } catch (error) {
+      const msg =
+        error.response?.data?.message ||
+        'Gagal menghapus produk. Produk mungkin sudah terkait dengan data pesanan.';
+      alert(msg);
+    }
   };
 
   const filteredProducts = products.filter((p) => {
@@ -169,92 +278,112 @@ export default function ProductPage() {
         ))}
       </div>
 
-      {/* Grid Kartu Produk */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredProducts.map((product) => (
-          <div
-            key={product.id}
-            className="bg-alabaster rounded-3xl overflow-hidden border border-espresso/15 flex flex-col justify-between shadow-xs hover:shadow-md transition"
-          >
-            {/* Gambar Kue + Badge Status */}
-            <div className="relative h-44 bg-cream overflow-hidden">
-              <img
-                src={product.image}
-                alt={product.name}
-                className={`w-full h-full object-cover transition duration-300 ${
-                  !product.is_available ? 'grayscale opacity-60' : ''
-                }`}
-              />
-              <span
-                className={`absolute top-3 right-3 px-3 py-1 rounded-full text-[10px] font-bold shadow-xs ${
-                  product.is_available
-                    ? 'bg-sage text-white'
-                    : 'bg-espresso/80 text-cream'
-                }`}
+      {/* State Loading / Kosong / Grid Kartu Produk */}
+      {isLoading ? (
+        <div className="text-center py-12 text-xs text-espresso/60">
+          Memuat daftar kue...
+        </div>
+      ) : filteredProducts.length === 0 ? (
+        <div className="bg-alabaster rounded-3xl p-8 text-center border border-espresso/15 text-xs text-espresso/65">
+          Belum ada produk kue pada kategori ini. Klik tombol{' '}
+          <strong>Tambah Kue Baru</strong> untuk menambahkan.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredProducts.map((product) => {
+            const isAvailable = product.status === 'tersedia';
+            const categoryName =
+              product.category?.name ||
+              categories.find((c) => Number(c.id) === Number(product.category_id))
+                ?.name ||
+              'Kue Rumahan';
+
+            return (
+              <div
+                key={product.id}
+                className="bg-alabaster rounded-3xl overflow-hidden border border-espresso/15 flex flex-col justify-between shadow-xs hover:shadow-md transition"
               >
-                {product.is_available ? 'Tersedia' : 'Habis'}
-              </span>
-            </div>
-
-            {/* Info Produk */}
-            <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-mauve">
-                  {product.category?.name || 'Kue Rumahan'}
-                </p>
-                <h3 className="font-serif text-lg font-bold text-espresso mt-0.5">
-                  {product.name}
-                </h3>
-                <p className="text-sm font-bold text-mauve mt-1">
-                  Rp {Number(product.price).toLocaleString('id-ID')}
-                </p>
-              </div>
-
-              {/* Tombol Edit, Hapus & Toggle Switch Ketersediaan */}
-              <div className="pt-3 border-t border-espresso/10 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(product)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-espresso/20 text-xs font-medium text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteProduct(product.id)}
-                    title="Hapus Produk"
-                    className="p-1.5 rounded-full border border-espresso/15 text-espresso/50 hover:text-red-600 hover:border-red-300 transition cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {/* Toggle Switch */}
-                <button
-                  type="button"
-                  onClick={() => handleToggleAvailable(product.id)}
-                  title={
-                    product.is_available
-                      ? 'Tandai Stok Habis'
-                      : 'Aktifkan Kembali'
-                  }
-                  className={`w-10 h-5.5 rounded-full p-0.5 transition-colors cursor-pointer ${
-                    product.is_available ? 'bg-sage' : 'bg-espresso/25'
-                  }`}
-                >
-                  <div
-                    className={`w-4.5 h-4.5 rounded-full bg-white shadow-xs transition-transform ${
-                      product.is_available ? 'translate-x-4.5' : 'translate-x-0'
+                {/* Gambar Kue + Badge Status */}
+                <div className="relative h-44 bg-cream overflow-hidden">
+                  <img
+                    src={getImageUrl(product.image)}
+                    alt={product.name}
+                    className={`w-full h-full object-cover transition duration-300 ${
+                      !isAvailable ? 'grayscale opacity-60' : ''
                     }`}
                   />
-                </button>
+                  <span
+                    className={`absolute top-3 right-3 px-3 py-1 rounded-full text-[10px] font-bold shadow-xs ${
+                      isAvailable
+                        ? 'bg-sage text-white'
+                        : 'bg-espresso/80 text-cream'
+                    }`}
+                  >
+                    {isAvailable ? 'Tersedia' : 'Habis'}
+                  </span>
+                </div>
+
+                {/* Info Produk */}
+                <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-mauve">
+                      {categoryName}
+                    </p>
+                    <h3 className="font-serif text-lg font-bold text-espresso mt-0.5">
+                      {product.name}
+                    </h3>
+                    <p className="text-sm font-bold text-mauve mt-1">
+                      Rp {Number(product.price).toLocaleString('id-ID')}
+                    </p>
+                  </div>
+
+                  {/* Tombol Edit, Hapus & Toggle Switch Ketersediaan */}
+                  <div className="pt-3 border-t border-espresso/10 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(product)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-espresso/20 text-xs font-medium text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteProduct(product.id)}
+                        title="Hapus Produk"
+                        className="p-1.5 rounded-full border border-espresso/15 text-espresso/50 hover:text-red-600 hover:border-red-300 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Toggle Switch */}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleAvailable(product)}
+                      title={
+                        isAvailable
+                          ? 'Tandai Stok Habis'
+                          : 'Aktifkan Kembali'
+                      }
+                      className={`w-10 h-5.5 rounded-full p-0.5 transition-colors cursor-pointer ${
+                        isAvailable ? 'bg-sage' : 'bg-espresso/25'
+                      }`}
+                    >
+                      <div
+                        className={`w-4.5 h-4.5 rounded-full bg-white shadow-xs transition-transform ${
+                          isAvailable ? 'translate-x-4.5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-        ))}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Modal Tambah / Edit Kue */}
       {isModalOpen && (
@@ -299,17 +428,22 @@ export default function ProductPage() {
                 <div>
                   <label className="block font-semibold mb-1">Kategori</label>
                   <select
+                    required
                     value={formData.category_id}
                     onChange={(e) =>
                       setFormData({ ...formData, category_id: e.target.value })
                     }
                     className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
                   >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                    {categories.length === 0 ? (
+                      <option value="">Belum ada kategori</option>
+                    ) : (
+                      categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
                 <div>
@@ -317,6 +451,7 @@ export default function ProductPage() {
                   <input
                     type="number"
                     required
+                    min="0"
                     value={formData.price}
                     onChange={(e) =>
                       setFormData({ ...formData, price: e.target.value })
@@ -329,19 +464,28 @@ export default function ProductPage() {
 
               <div>
                 <label className="block font-semibold mb-1">
-                  URL Gambar Kue{' '}
-                  <span className="text-espresso/45 font-normal">(Opsional)</span>
+                  Foto Kue{' '}
+                  <span className="text-espresso/45 font-normal">
+                    (JPG/PNG/WEBP, Maks 2MB)
+                  </span>
                 </label>
-                <div className="relative">
-                  <ImageIcon className="w-3.5 h-3.5 text-espresso/45 absolute left-3 top-1/2 -translate-y-1/2" />
+                <div className="flex items-center gap-3">
+                  {formData.imagePreview ? (
+                    <img
+                      src={formData.imagePreview}
+                      alt="Preview"
+                      className="w-12 h-12 rounded-xl object-cover border border-espresso/20 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-xl border border-dashed border-espresso/25 bg-white flex items-center justify-center text-espresso/40 shrink-0">
+                      <ImageIcon className="w-4 h-4" />
+                    </div>
+                  )}
                   <input
-                    type="url"
-                    value={formData.image}
-                    onChange={(e) =>
-                      setFormData({ ...formData, image: e.target.value })
-                    }
-                    placeholder="https://..."
-                    className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
+                    type="file"
+                    accept="image/jpeg,image/png,image/jpg,image/webp"
+                    onChange={handleFileChange}
+                    className="w-full text-[11px] text-espresso/75 file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-[11px] file:font-semibold file:bg-mauve file:text-cream hover:file:bg-espresso cursor-pointer"
                   />
                 </div>
               </div>
@@ -358,6 +502,27 @@ export default function ProductPage() {
                   className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
                 />
               </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  id="product_status"
+                  type="checkbox"
+                  checked={formData.status === 'tersedia'}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      status: e.target.checked ? 'tersedia' : 'habis',
+                    })
+                  }
+                  className="w-4 h-4 accent-espresso rounded cursor-pointer"
+                />
+                <label
+                  htmlFor="product_status"
+                  className="font-medium text-espresso cursor-pointer"
+                >
+                  Kue tersedia untuk dipesan
+                </label>
+              </div>
             </div>
 
             <div className="pt-2 flex justify-end gap-2">
@@ -370,9 +535,10 @@ export default function ProductPage() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-full bg-espresso text-cream font-semibold hover:bg-mauve transition cursor-pointer"
+                disabled={isSubmitting}
+                className="px-5 py-2 rounded-full bg-espresso text-cream font-semibold hover:bg-mauve transition cursor-pointer disabled:opacity-60"
               >
-                Simpan Kue
+                {isSubmitting ? 'Menyimpan...' : 'Simpan Kue'}
               </button>
             </div>
           </form>

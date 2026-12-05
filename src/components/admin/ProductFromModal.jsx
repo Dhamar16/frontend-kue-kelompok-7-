@@ -7,31 +7,40 @@ export default function ProductFormModal({
   onClose,
   onSave,
   editingProduct,
-  categories,
+  categories = [],
 }) {
   const [formData, setFormData] = useState({
     name: '',
     category_id: '',
     price: '',
+    description: '',
     is_available: true,
+    image: null,
     imagePreview: '',
   });
 
   useEffect(() => {
     if (editingProduct) {
       setFormData({
-        name: editingProduct.name,
-        category_id: editingProduct.category_id,
-        price: editingProduct.price,
-        is_available: editingProduct.is_available,
-        imagePreview: editingProduct.image,
+        name: editingProduct.name || '',
+        category_id: editingProduct.category_id || categories[0]?.id || '',
+        price: editingProduct.price || '',
+        description: editingProduct.description || '',
+        is_available:
+          editingProduct.status !== undefined
+            ? editingProduct.status === 'tersedia'
+            : Boolean(editingProduct.is_available),
+        image: null,
+        imagePreview: editingProduct.image || '',
       });
     } else {
       setFormData({
         name: '',
-        category_id: categories[0]?.id || 1,
+        category_id: categories[0]?.id || '',
         price: '',
+        description: '',
         is_available: true,
+        image: null,
         imagePreview: '',
       });
     }
@@ -42,6 +51,7 @@ export default function ProductFormModal({
     if (file) {
       setFormData((prev) => ({
         ...prev,
+        image: file,
         imagePreview: URL.createObjectURL(file),
       }));
     }
@@ -49,7 +59,16 @@ export default function ProductFormModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    onSave(formData);
+    const finalCategoryId = formData.category_id || categories[0]?.id;
+    if (!finalCategoryId) {
+      alert('Kategori belum tersedia. Silakan buat kategori terlebih dahulu.');
+      return;
+    }
+
+    onSave({
+      ...formData,
+      category_id: finalCategoryId,
+    });
   };
 
   return (
@@ -75,17 +94,22 @@ export default function ProductFormModal({
           <div>
             <label className="block text-sm font-medium mb-1">Kategori</label>
             <select
+              required
               value={formData.category_id}
               onChange={(e) =>
                 setFormData({ ...formData, category_id: e.target.value })
               }
               className="w-full px-4 py-2.5 rounded-xl border border-sand bg-alabaster/50 focus:outline-none focus:border-espresso"
             >
-              {categories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {cat.name}
-                </option>
-              ))}
+              {categories.length === 0 ? (
+                <option value="">Memuat kategori...</option>
+              ) : (
+                categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -124,6 +148,21 @@ export default function ProductFormModal({
               className="text-sm text-espresso/70 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-medium file:bg-sand/70 file:text-espresso hover:file:bg-sand cursor-pointer"
             />
           </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium mb-1">
+            Deskripsi Singkat
+          </label>
+          <textarea
+            rows="2"
+            value={formData.description}
+            onChange={(e) =>
+              setFormData({ ...formData, description: e.target.value })
+            }
+            placeholder="Jelaskan rasa, tekstur, atau varian kue..."
+            className="w-full px-4 py-2.5 rounded-xl border border-sand bg-alabaster/50 focus:outline-none focus:border-espresso"
+          />
         </div>
 
         <div className="flex items-center gap-2.5 pt-1">

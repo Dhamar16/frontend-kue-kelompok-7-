@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, ArrowLeft, CakeSlice } from 'lucide-react';
-import logo from '../assets/logo.png'
+import { Eye, EyeOff, ArrowLeft } from 'lucide-react';
+import logo from '../assets/logo.png';
+import api from '../api/axios';
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -9,39 +10,49 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+    setIsLoading(true);
 
-    // Akun dummy Admin
-    if (identifier === 'admin@gmail.com' && password === 'admin123') {
-      localStorage.setItem('token', 'dummy-admin-token');
-      localStorage.setItem(
-        'user',
-        JSON.stringify({ name: 'Admin Toko', email: identifier, role: 'admin' })
-      );
-      navigate('/admin/dashboard');
-      return;
+    try {
+      // Sesuaikan key 'email' jika di AuthController kamu menggunakan 'login' atau 'identifier'
+      const response = await api.post('/login', {
+        email: identifier,
+        password: password,
+      });
+
+      // Menangani struktur respons Laravel (baik langsung di data maupun dibungkus data.data)
+      const resData = response.data.data || response.data;
+      const token = resData.token || resData.access_token;
+      const user = resData.user;
+
+      if (token && user) {
+        localStorage.setItem('token', token);
+        localStorage.setItem('user', JSON.stringify(user));
+
+        if (user.role === 'admin') {
+          navigate('/admin/dashboard');
+        } else {
+          navigate('/');
+        }
+      } else {
+        setErrorMsg('Format respons server tidak sesuai.');
+      }
+    } catch (error) {
+      const message =
+        error.response?.data?.message ||
+        'Gagal masuk. Periksa kembali email/No. WhatsApp dan password Anda.';
+      setErrorMsg(message);
+    } finally {
+      setIsLoading(false);
     }
-
-    // Akun dummy Pelanggan (bebas asal password >= 6 karakter)
-    if (identifier && password.length >= 6) {
-      localStorage.setItem('token', 'dummy-customer-token');
-      localStorage.setItem(
-        'user',
-        JSON.stringify({ name: identifier, role: 'customer' })
-      );
-      navigate('/');
-      return;
-    }
-
-    setErrorMsg('Email/No. WhatsApp atau password salah (minimal 6 karakter).');
   };
 
   return (
     <div className="min-h-screen bg-cream flex items-center justify-center p-4 md:p-8">
-      {/* Kartu Utama: 2 Kolom Kiri (Mauve) & Kanan (Alabaster) */}
       <div className="w-full max-w-4xl bg-alabaster rounded-3xl shadow-md overflow-hidden grid grid-cols-1 md:grid-cols-12 border border-espresso/15">
         
         {/* Panel Kiri: Branding */}
@@ -133,9 +144,10 @@ export default function LoginPage() {
             <div className="pt-2">
               <button
                 type="submit"
-                className="w-full py-3 rounded-full bg-espresso text-cream font-semibold text-xs hover:bg-mauve transition cursor-pointer"
+                disabled={isLoading}
+                className="w-full py-3 rounded-full bg-espresso text-cream font-semibold text-xs hover:bg-mauve transition cursor-pointer disabled:opacity-60"
               >
-                Masuk
+                {isLoading ? 'Memproses...' : 'Masuk'}
               </button>
             </div>
           </form>
@@ -149,15 +161,6 @@ export default function LoginPage() {
               Daftar Sekarang
             </Link>
           </p>
-
-          {/* Kotak Info Akun Uji Coba di Bawah */}
-          <div className="mt-6 p-3.5 rounded-xl bg-cream/80 border border-espresso/15 text-[11px] text-espresso/75 space-y-0.5">
-            <p className="font-semibold text-espresso">Akun Uji Coba:</p>
-            <p>
-              Admin: <code className="text-mauve font-semibold">admin@gmail.com</code> / <code className="text-mauve font-semibold">admin123</code>
-            </p>
-            <p>Pelanggan: Isi email/WA bebas + password min. 6 karakter</p>
-          </div>
         </div>
 
       </div>

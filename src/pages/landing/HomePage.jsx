@@ -6,10 +6,12 @@ import MenuSection from '../../components/landing/MenuSection';
 import TestimonialSection from '../../components/landing/Testimonial';
 import Footer from '../../components/landing/Footer';
 import CartDrawer from '../../components/landing/CartDrawer';
+import TrackOrderModal from '../../components/landing/TrackOrderModal';
 
 export default function HomePage() {
   const [cart, setCart] = useState([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isTrackOpen, setIsTrackOpen] = useState(false);
 
   const handleAddToCart = (product) => {
     setCart((prev) => {
@@ -45,7 +47,7 @@ export default function HomePage() {
       <Navbar
         cartCount={totalItems}
         onOpenCart={() => setIsCartOpen(true)}
-        onOpenTrack={() => alert('Fitur pantau pesanan akan segera terhubung ke API!')}
+        onOpenTrack={() => setIsTrackOpen(true)}
       />
 
       <main>
@@ -64,6 +66,11 @@ export default function HomePage() {
         onUpdateQty={handleUpdateQty}
         onRemove={handleRemoveItem}
         onClearCart={() => setCart([])}
+      />
+
+      <TrackOrderModal
+        isOpen={isTrackOpen}
+        onClose={() => setIsTrackOpen(false)}
       />
     </div>
   );

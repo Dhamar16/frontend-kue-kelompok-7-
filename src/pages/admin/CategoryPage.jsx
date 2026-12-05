@@ -1,28 +1,49 @@
 import { useState, useEffect } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { Plus, Pencil, Trash2, X } from 'lucide-react';
-import { dummyCategories, dummyProducts } from '../../data/dummyData';
+import api from '../../api/axios';
 
 export default function CategoryPage() {
   const { searchQuery = '' } = useOutletContext() || {};
 
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
   const [formData, setFormData] = useState({ name: '', image: '' });
 
-  useEffect(() => {
-    const savedCategories = JSON.parse(localStorage.getItem('categories') || 'null');
-    const savedProducts = JSON.parse(localStorage.getItem('products') || 'null');
-    setCategories(savedCategories || dummyCategories);
-    setProducts(savedProducts || dummyProducts);
-  }, []);
+  // Ambil data kategori dan produk dari API Laravel
+  const fetchData = async () => {
+    setIsLoading(true);
+    try {
+      const [catRes, prodRes] = await Promise.all([
+        api.get('/categories'),
+        api.get('/products'),
+      ]);
 
-  const syncCategories = (updatedList) => {
-    setCategories(updatedList);
-    localStorage.setItem('categories', JSON.stringify(updatedList));
+      // Menangani struktur respons Laravel (langsung array atau dibungkus .data)
+      const catList = Array.isArray(catRes.data)
+        ? catRes.data
+        : catRes.data?.data || [];
+      const prodList = Array.isArray(prodRes.data)
+        ? prodRes.data
+        : prodRes.data?.data || [];
+
+      setCategories(catList);
+      setProducts(prodList);
+    } catch (error) {
+      console.error('Gagal mengambil data kategori:', error);
+    } finally {
+      setIsLoading(false);
+    }
   };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
 
   const openAddModal = () => {
     setEditingCategory(null);
@@ -36,29 +57,46 @@ export default function CategoryPage() {
     setIsModalOpen(true);
   };
 
-  const handleSaveCategory = (e) => {
+  const handleSaveCategory = async (e) => {
     e.preventDefault();
-    if (editingCategory) {
-      const updated = categories.map((c) =>
-        c.id === editingCategory.id ? { ...c, ...formData } : c
-      );
-      syncCategories(updated);
-    } else {
-      const newCat = {
-        id: Date.now(),
-        name: formData.name,
-        image:
-          formData.image ||
-          'https://images.unsplash.com/photo-1509440159596-0249088772ff?w=600&q=80',
-      };
-      syncCategories([...categories, newCat]);
+    setIsSubmitting(true);
+
+    const payload = {
+      name: formData.name,
+      image: formData.image || null,
+    };
+
+    try {
+      if (editingCategory) {
+        await api.put(`/categories/${editingCategory.id}`, payload);
+      } else {
+        await api.post('/categories', payload);
+      }
+
+      await fetchData();
+      setIsModalOpen(false);
+    } catch (error) {
+      const msg =
+        error.response?.data?.message ||
+        'Gagal menyimpan kategori. Periksa kembali input Anda.';
+      alert(msg);
+    } finally {
+      setIsSubmitting(false);
     }
-    setIsModalOpen(false);
   };
 
-  const handleDeleteCategory = (id) => {
-    if (!window.confirm('Hapus kategori ini?')) return;
-    syncCategories(categories.filter((c) => c.id !== id));
+  const handleDeleteCategory = async (id) => {
+    if (!window.confirm('Yakin ingin menghapus kategori ini?')) return;
+
+    try {
+      await api.delete(`/categories/${id}`);
+      setCategories((prev) => prev.filter((c) => c.id !== id));
+    } catch (error) {
+      const msg =
+        error.response?.data?.message ||
+        'Gagal menghapus kategori. Pastikan tidak ada produk yang masih menggunakan kategori ini.';
+      alert(msg);
+    }
   };
 
   const filteredCategories = categories.filter((c) =>
@@ -88,64 +126,76 @@ export default function CategoryPage() {
         </button>
       </div>
 
-      {/* Grid Kartu Kategori */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {filteredCategories.map((category) => {
-          const itemCount = products.filter(
-            (p) => Number(p.category_id) === Number(category.id)
-          ).length;
+      {/* State Loading / Kosong / Grid Kartu */}
+      {isLoading ? (
+        <div className="text-center py-12 text-xs text-espresso/60">
+          Memuat data kategori...
+        </div>
+      ) : filteredCategories.length === 0 ? (
+        <div className="bg-alabaster rounded-3xl p-8 text-center border border-espresso/15 text-xs text-espresso/65">
+          Belum ada kategori kue. Klik tombol <strong>Kategori Baru</strong> untuk menambahkan.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {filteredCategories.map((category) => {
+            const itemCount =
+              category.products_count ??
+              products.filter(
+                (p) => Number(p.category_id) === Number(category.id)
+              ).length;
 
-          return (
-            <div
-              key={category.id}
-              className="bg-alabaster rounded-3xl p-4 border border-espresso/15 flex items-center gap-5 shadow-xs hover:shadow-md transition"
-            >
-              {/* Foto Kategori */}
-              <div className="w-28 h-28 rounded-2xl overflow-hidden bg-cream shrink-0 border border-espresso/10">
-                <img
-                  src={
-                    category.image ||
-                    'https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=600&q=80'
-                  }
-                  alt={category.name}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-
-              {/* Detail & Aksi */}
-              <div className="flex-1 min-w-0 space-y-3">
-                <div>
-                  <h3 className="font-serif text-xl font-bold text-espresso truncate">
-                    {category.name}
-                  </h3>
-                  <p className="text-xs text-espresso/65 mt-0.5">
-                    {itemCount} Produk Kue
-                  </p>
+            return (
+              <div
+                key={category.id}
+                className="bg-alabaster rounded-3xl p-4 border border-espresso/15 flex items-center gap-5 shadow-xs hover:shadow-md transition"
+              >
+                {/* Foto Kategori */}
+                <div className="w-28 h-28 rounded-2xl overflow-hidden bg-cream shrink-0 border border-espresso/10">
+                  <img
+                    src={
+                      category.image ||
+                      'https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=600&q=80'
+                    }
+                    alt={category.name}
+                    className="w-full h-full object-cover"
+                  />
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(category)}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-espresso/20 text-xs font-medium text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCategory(category.id)}
-                    title="Hapus Kategori"
-                    className="p-2 rounded-full border border-espresso/15 text-espresso/55 hover:text-red-600 hover:border-red-300 transition cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                {/* Detail & Aksi */}
+                <div className="flex-1 min-w-0 space-y-3">
+                  <div>
+                    <h3 className="font-serif text-xl font-bold text-espresso truncate">
+                      {category.name}
+                    </h3>
+                    <p className="text-xs text-espresso/65 mt-0.5">
+                      {itemCount} Produk Kue
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(category)}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-espresso/20 text-xs font-medium text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCategory(category.id)}
+                      title="Hapus Kategori"
+                      className="p-2 rounded-full border border-espresso/15 text-espresso/55 hover:text-red-600 hover:border-red-300 transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Modal Tambah / Edit Kategori */}
       {isModalOpen && (
@@ -213,9 +263,10 @@ export default function CategoryPage() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-full bg-espresso text-cream font-semibold hover:bg-mauve transition cursor-pointer"
+                disabled={isSubmitting}
+                className="px-5 py-2 rounded-full bg-espresso text-cream font-semibold hover:bg-mauve transition cursor-pointer disabled:opacity-60"
               >
-                Simpan Kategori
+                {isSubmitting ? 'Menyimpan...' : 'Simpan Kategori'}
               </button>
             </div>
           </form>

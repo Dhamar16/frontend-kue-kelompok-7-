@@ -14,13 +14,28 @@ import {
   Banknote,
   Upload,
   ExternalLink,
+  CalendarClock,
+  MessageCircle,
+  AlertCircle,
 } from 'lucide-react';
+import api from '../../api/axios';
+
+// Helper menghitung tanggal minimal (YYYY-MM-DD) berdasarkan jumlah hari dari hari ini
+const getMinDateString = (daysAhead) => {
+  const date = new Date();
+  date.setDate(date.getDate() + daysAhead);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 export default function CartDrawer({
   isOpen,
   onClose,
   cart,
   onUpdateQty,
+  onRemove,
   onRemoveItem,
   onClearCart,
 }) {
@@ -35,48 +50,90 @@ export default function CartDrawer({
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
   const [paymentProof, setPaymentProof] = useState(null);
+  const [proofError, setProofError] = useState('');
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [isQrisPaid, setIsQrisPaid] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // 1. Otomatis isi nama & no. WhatsApp jika user sudah login
+  // Helper agar aman baik memakai key 'qty' maupun 'quantity'
+  const getItemQty = (item) => item.qty ?? item.quantity ?? 1;
+
+  // Hitung total pcs & jenjang tenggat waktu otomatis (>50 pcs = H+5, 20-50 pcs = H+2, <20 pcs = H+1)
+  const totalItemsCount = cart.reduce((sum, item) => sum + getItemQty(item), 0);
+  const isBulkOrder = totalItemsCount >= 20;
+  const isSuperBulkOrder = totalItemsCount > 50;
+  const minLeadDays = isSuperBulkOrder ? 5 : isBulkOrder ? 2 : 1;
+  const minAllowedDate = getMinDateString(minLeadDays);
+
+  // Otomatis isi nama & no. WhatsApp jika user sudah login
   useEffect(() => {
     if (user) {
       setCustomerName(user.name || '');
-      setCustomerPhone(user.whatsapp || '');
+      setCustomerPhone(user.whatsapp || user.phone || '');
     }
   }, [isOpen]);
 
-  // 2. Polling otomatis: cek setiap 1 detik apakah QRIS sudah ter-scan / dibayar
+  // Otomatis sesuaikan tanggal jika total item melewati batas jenjang (H+2 / H+5)
+  useEffect(() => {
+    if (deliveryDate && deliveryDate < minAllowedDate) {
+      setDeliveryDate(minAllowedDate);
+    }
+  }, [minAllowedDate, deliveryDate]);
+
+  // Polling otomatis ke API Laravel: cek apakah QRIS sudah dibayar (dari tab baru / HP)
   useEffect(() => {
     if (!orderSuccess || orderSuccess.payment_method !== 'qris' || isQrisPaid) {
       return;
     }
 
-    const interval = setInterval(() => {
-      const orders = JSON.parse(localStorage.getItem('orders') || '[]');
-      const current = orders.find(
-        (o) => o.invoice_number === orderSuccess.invoice_number
-      );
-      if (current && current.payment_status === 'lunas') {
-        setIsQrisPaid(true);
-        clearInterval(interval);
+    const interval = setInterval(async () => {
+      try {
+        const res = await api.get(
+          `/orders/invoice/${orderSuccess.invoice_number}`
+        );
+        if (res.data?.status === 'diproses' || res.data?.status === 'selesai') {
+          setIsQrisPaid(true);
+          clearInterval(interval);
+        }
+      } catch (error) {
+        // Abaikan error polling sementara
       }
-    }, 1000);
+    }, 2000);
 
     return () => clearInterval(interval);
   }, [orderSuccess, isQrisPaid]);
 
   if (!isOpen) return null;
 
+  const handleDeleteRow = (id) => {
+    if (onRemove) return onRemove(id);
+    if (onRemoveItem) return onRemoveItem(id);
+  };
+
   const totalPrice = cart.reduce(
-    (sum, item) => sum + Number(item.price) * item.quantity,
+    (sum, item) => sum + Number(item.price) * getItemQty(item),
     0
   );
 
-  const handleCheckout = (e) => {
+  // URL QRIS langsung saat user memilih QRIS di form checkout
+  const previewQrisUrl = `${window.location.origin}/simulasi-bayar/PREVIEW-QRIS?total=${totalPrice}&nama=${encodeURIComponent(
+    customerName || user?.name || 'Pelanggan'
+  )}`;
+
+  // Link konsultasi WhatsApp otomatis membawa rincian item di keranjang
+  const buildBulkWhatsappUrl = () => {
+    const itemLines = cart
+      .map((item) => `- ${getItemQty(item)}x ${item.name}`)
+      .join('\n');
+    const message = `Halo Mbak/Admin Linds Kit'chen, saya ingin konsultasi pesanan jumlah besar (${totalItemsCount} pcs):\n${itemLines}\n\nEstimasi Total: IDR ${totalPrice.toLocaleString(
+      'id-ID'
+    )}`;
+    return `https://wa.me/6281234567890?text=${encodeURIComponent(message)}`;
+  };
+
+  const handleCheckout = async (e) => {
     e.preventDefault();
 
-    // Proteksi wajib login sebelum checkout
     if (!user) {
       alert('Silakan login atau daftar akun terlebih dahulu untuk melanjutkan pesanan.');
       onClose();
@@ -84,68 +141,117 @@ export default function CartDrawer({
       return;
     }
 
+    if (deliveryDate < minAllowedDate) {
+      alert(
+        isSuperBulkOrder
+          ? 'Pesanan di atas 50 pcs memerlukan waktu persiapan dapur minimal H+5.'
+          : isBulkOrder
+          ? 'Pesanan 20–50 pcs memerlukan waktu persiapan dapur minimal H+2.'
+          : 'Tanggal pengambilan minimal H+1 (besok).'
+      );
+      return;
+    }
+
+    // Validasi wajib bukti bayar jika memilih metode QRIS
+    if (paymentMethod === 'qris' && !paymentProof) {
+      setProofError(
+        'Bukti pembayaran QRIS wajib diunggah sebelum mengonfirmasi pesanan.'
+      );
+      return;
+    }
+    setProofError('');
+
     if (cart.length === 0) return;
+    setIsSubmitting(true);
 
-    // Generate nomor invoice
-    const randomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const invoiceNumber = `INV-${today}-${randomCode}`;
+    try {
+      const payload = new FormData();
+      payload.append('pickup_date', deliveryDate);
+      payload.append(
+        'fulfillment_method',
+        deliveryMethod === 'delivery' ? 'diantar' : 'ambil_sendiri'
+      );
+      payload.append('payment_method', paymentMethod);
 
-    const newOrder = {
-      id: Date.now(),
-      invoice_number: invoiceNumber,
-      customer_name: customerName,
-      customer_phone: customerPhone,
-      delivery_method: deliveryMethod,
-      payment_method: paymentMethod,
-      payment_status: paymentMethod === 'qris' ? 'menunggu_verifikasi' : 'cod',
-      delivery_date: deliveryDate,
-      address:
-        deliveryMethod === 'delivery'
-          ? address
-          : 'Ambil di Toko (Genteng, Banyuwangi)',
-      notes,
-      total_price: totalPrice,
-      status: 'pending',
-      items: cart.map((item) => ({
-        id: item.id,
-        product: { name: item.name },
-        quantity: item.quantity,
-        price: item.price,
-      })),
-    };
+      if (deliveryMethod === 'delivery' && address) {
+        payload.append('delivery_address', address);
+      }
 
-    // Simpan ke localStorage agar bisa dicek di Pantau Pesanan & Dashboard Admin
-    const existingOrders = JSON.parse(localStorage.getItem('orders') || '[]');
-    localStorage.setItem('orders', JSON.stringify([newOrder, ...existingOrders]));
+      const detailNotes = [
+        isBulkOrder ? `[PARTAI BESAR: ${totalItemsCount} PCS]` : '',
+        `Pemesan: ${customerName} (${customerPhone})`,
+        `Pembayaran: ${paymentMethod.toUpperCase()}`,
+        notes ? `Catatan: ${notes}` : '',
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      payload.append('notes', detailNotes);
 
-    setIsQrisPaid(false);
-    setOrderSuccess(newOrder);
-    if (onClearCart) onClearCart();
+      if (paymentProof) {
+        payload.append('payment_proof', paymentProof);
+      }
+
+      cart.forEach((item, index) => {
+        payload.append(`items[${index}][product_id]`, item.id);
+        payload.append(`items[${index}][quantity]`, getItemQty(item));
+      });
+
+      const response = await api.post('/orders', payload, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+
+      const createdOrder = response.data?.data || response.data;
+      const invoiceCode =
+        createdOrder?.invoice_code ||
+        `INV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-NEW`;
+
+      const successSummary = {
+        ...createdOrder,
+        invoice_number: invoiceCode,
+        payment_method: paymentMethod,
+        payment_status: paymentMethod === 'qris' ? 'menunggu_verifikasi' : 'cod',
+        total_price: createdOrder?.total_price ?? totalPrice,
+      };
+
+      setIsQrisPaid(false);
+      setOrderSuccess(successSummary);
+      if (onClearCart) onClearCart();
+    } catch (error) {
+      const msg =
+        error.response?.data?.message ||
+        'Gagal membuat pesanan. Pastikan semua data terisi dengan benar dan Anda sudah login.';
+      alert(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  // Fungsi simulasi instan di layar
-  const handleInstantQrisSimulate = () => {
+  const handleInstantQrisSimulate = async () => {
     if (!orderSuccess) return;
-    const orders = JSON.parse(localStorage.getItem('orders') || '[]');
-    const updated = orders.map((o) =>
-      o.invoice_number === orderSuccess.invoice_number
-        ? { ...o, payment_status: 'lunas', status: 'diproses' }
-        : o
-    );
-    localStorage.setItem('orders', JSON.stringify(updated));
-    setIsQrisPaid(true);
+    try {
+      await api.post(
+        `/orders/invoice/${orderSuccess.invoice_number}/simulate-pay`
+      );
+      setIsQrisPaid(true);
+    } catch (error) {
+      alert('Gagal mensimulasikan pembayaran QRIS.');
+    }
   };
 
   const handleCloseDrawer = () => {
     setOrderSuccess(null);
     setPaymentProof(null);
+    setProofError('');
     setIsQrisPaid(false);
     onClose();
   };
 
   const qrisTargetUrl = orderSuccess
-    ? `${window.location.origin}/simulasi-bayar/${orderSuccess.invoice_number}`
+    ? `${window.location.origin}/simulasi-bayar/${
+        orderSuccess.invoice_number
+      }?total=${orderSuccess.total_price}&nama=${encodeURIComponent(
+        customerName
+      )}`
     : '';
 
   return (
@@ -163,7 +269,7 @@ export default function CartDrawer({
           <div className="flex items-center gap-2.5">
             <ShoppingBag className="w-5 h-5 text-mauve" />
             <h2 className="font-serif text-xl font-bold text-espresso">
-              {orderSuccess ? 'Instruksi Pembayaran' : 'Keranjang Pesanan'}
+              {orderSuccess ? 'Ringkasan Pesanan' : 'Keranjang Pesanan'}
             </h2>
           </div>
           <button
@@ -178,7 +284,7 @@ export default function CartDrawer({
         {/* Isi Drawer */}
         <div className="flex-1 overflow-y-auto p-6">
           {orderSuccess ? (
-            /* Tampilan Hasil Checkout (Beda Tampilan Antara COD dan QRIS) */
+            /* Tampilan Hasil Checkout */
             <div className="flex flex-col items-center text-center space-y-4 py-4">
               <div className="w-14 h-14 rounded-full bg-sage/20 text-sage flex items-center justify-center">
                 <CheckCircle2 className="w-8 h-8" />
@@ -189,15 +295,15 @@ export default function CartDrawer({
                   {orderSuccess.payment_method === 'qris'
                     ? isQrisPaid
                       ? 'Pembayaran QRIS Berhasil!'
-                      : 'Selesaikan Pembayaran QRIS'
+                      : 'Pesanan & Bukti QRIS Diterima'
                     : 'Pesanan Berhasil Dibuat!'}
                 </h3>
                 <p className="text-xs text-espresso/70 mt-1 max-w-xs mx-auto leading-relaxed">
                   {orderSuccess.payment_method === 'qris'
                     ? isQrisPaid
-                      ? 'Pembayaran telah terverifikasi otomatis. Pesanan Anda segera diproses dapur!'
-                      : 'Silakan scan kode QRIS di bawah ini menggunakan kamera HP atau klik tombol simulasi.'
-                    : 'Siapkan uang pas saat pesanan diambil di toko atau diantar oleh kurir kami.'}
+                      ? 'Pembayaran telah terverifikasi. Pesanan Anda segera diproses dapur!'
+                      : 'Bukti pembayaran QRIS Anda sudah terkirim dan menunggu verifikasi admin.'
+                    : 'Pesanan Anda sudah tercatat di sistem. Siapkan uang pas saat pesanan diambil atau diantar.'}
                 </p>
               </div>
 
@@ -231,7 +337,7 @@ export default function CartDrawer({
                     {orderSuccess.payment_method === 'qris'
                       ? isQrisPaid
                         ? 'Lunas'
-                        : 'Menunggu Scan'
+                        : 'Menunggu Verifikasi'
                       : 'Bayar Saat Terima'}
                   </span>
                 </div>
@@ -243,92 +349,25 @@ export default function CartDrawer({
                 </div>
               </div>
 
-              {/* Jika Metode QRIS: Tampilkan Simulasi QR & Upload Bukti */}
-              {orderSuccess.payment_method === 'qris' && (
-                <div className="w-full p-5 rounded-2xl bg-white border border-espresso/15 space-y-4">
-                  {!isQrisPaid ? (
-                    <>
-                      <div className="space-y-1">
-                        <p className="text-xs font-bold text-espresso">
-                          QRIS Liend's Kitchen
-                        </p>
-                        <p className="text-[11px] text-espresso/60">
-                          Scan pakai kamera HP atau gunakan simulasi uji coba
-                        </p>
-                      </div>
-
-                      {/* Gambar QR mengarah ke halaman simulasi */}
-                      <div className="w-44 h-44 mx-auto p-3 rounded-2xl border-2 border-dashed border-mauve/40 bg-alabaster flex flex-col items-center justify-center">
-                        <img
-                          src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                            qrisTargetUrl
-                          )}`}
-                          alt="QRIS Liend's Kitchen"
-                          className="w-full h-full object-contain rounded-lg"
-                        />
-                      </div>
-
-                      <p className="text-[11px] text-amber-800 bg-amber-50 py-1.5 px-3 rounded-lg font-medium animate-pulse">
-                        Menunggu konfirmasi pembayaran otomatis...
-                      </p>
-
-                      {/* Tombol Simulasi Scan & Buka Tab Baru */}
-                      <div className="space-y-2">
-                        <button
-                          type="button"
-                          onClick={handleInstantQrisSimulate}
-                          className="w-full py-2.5 rounded-xl bg-mauve text-cream hover:bg-espresso text-xs font-semibold transition cursor-pointer"
-                        >
-                          Simulasi Scan & Bayar Berhasil
-                        </button>
-
-                        <a
-                          href={qrisTargetUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="w-full py-2 rounded-xl border border-espresso/20 text-espresso/80 hover:text-espresso hover:bg-cream text-[11px] font-medium flex items-center justify-center gap-1.5 transition"
-                        >
-                          <span>Buka Halaman Scan di Tab Baru</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-
-                      {/* Upload Bukti Pembayaran (Opsional) */}
-                      <div className="text-left space-y-1.5 pt-3 border-t border-espresso/10">
-                        <label className="block text-[11px] font-semibold text-espresso">
-                          Atau Upload Bukti Pembayaran{' '}
-                          <span className="text-espresso/45 font-normal">(Opsional)</span>
-                        </label>
-                        <label className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl border border-dashed border-mauve bg-cream/60 text-xs text-espresso hover:bg-cream cursor-pointer transition">
-                          <Upload className="w-4 h-4 text-mauve" />
-                          <span className="truncate">
-                            {paymentProof
-                              ? paymentProof.name
-                              : 'Pilih foto screenshot bukti bayar'}
-                          </span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => setPaymentProof(e.target.files[0])}
-                            className="hidden"
-                          />
-                        </label>
-                      </div>
-                    </>
-                  ) : (
-                    /* Tampilan Otomatis Muncul Begitu Ter-scan / Lunas */
-                    <div className="py-3 space-y-2 text-center">
-                      <div className="w-12 h-12 rounded-full bg-sage/20 text-sage mx-auto flex items-center justify-center">
-                        <CheckCircle2 className="w-7 h-7" />
-                      </div>
-                      <h4 className="font-serif text-lg font-bold text-espresso">
-                        Terverifikasi Otomatis!
-                      </h4>
-                      <p className="text-xs text-espresso/70">
-                        Terima kasih! Pembayaran diterima dan pesananmu langsung masuk antrean dapur.
-                      </p>
-                    </div>
-                  )}
+              {/* Simulasi Verifikasi Cepat untuk Testing QRIS */}
+              {orderSuccess.payment_method === 'qris' && !isQrisPaid && (
+                <div className="w-full p-4 rounded-2xl bg-white border border-espresso/15 space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleInstantQrisSimulate}
+                    className="w-full py-2.5 rounded-xl bg-mauve text-cream hover:bg-espresso text-xs font-semibold transition cursor-pointer"
+                  >
+                    Simulasi Verifikasi Pembayaran QRIS
+                  </button>
+                  <a
+                    href={qrisTargetUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full py-2 rounded-xl border border-espresso/20 text-espresso/80 hover:text-espresso hover:bg-cream text-[11px] font-medium flex items-center justify-center gap-1.5 transition"
+                  >
+                    <span>Buka Halaman Simulasi di Tab Baru</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
                 </div>
               )}
 
@@ -337,9 +376,7 @@ export default function CartDrawer({
                 onClick={handleCloseDrawer}
                 className="w-full py-3 rounded-full bg-espresso text-cream text-xs font-semibold hover:bg-mauve transition cursor-pointer"
               >
-                {orderSuccess.payment_method === 'qris'
-                  ? 'Konfirmasi & Selesai'
-                  : 'Selesai'}
+                Selesai
               </button>
             </div>
           ) : cart.length === 0 ? (
@@ -360,53 +397,94 @@ export default function CartDrawer({
             <form id="checkout-form" onSubmit={handleCheckout} className="space-y-5">
               {/* List Produk di Keranjang */}
               <div className="space-y-3">
-                {cart.map((item) => (
-                  <div
-                    key={item.id}
-                    className="p-3.5 rounded-2xl bg-cream/80 border border-espresso/10 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <h4 className="text-xs font-bold text-espresso truncate">
-                        {item.name}
-                      </h4>
-                      <p className="text-[11px] text-mauve font-semibold mt-0.5">
-                        IDR {Number(item.price).toLocaleString('id-ID')}
-                      </p>
-                    </div>
+                {cart.map((item) => {
+                  const qty = getItemQty(item);
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3.5 rounded-2xl bg-cream/80 border border-espresso/10 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <h4 className="text-xs font-bold text-espresso truncate">
+                          {item.name}
+                        </h4>
+                        <p className="text-[11px] text-mauve font-semibold mt-0.5">
+                          IDR {Number(item.price).toLocaleString('id-ID')}
+                        </p>
+                      </div>
 
-                    {/* Kontrol Jumlah */}
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateQty(item.id, item.quantity - 1)}
-                        className="w-6 h-6 rounded-full border border-espresso/25 flex items-center justify-center text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer"
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <span className="text-xs font-bold text-espresso w-5 text-center">
-                        {item.quantity}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateQty(item.id, item.quantity + 1)}
-                        className="w-6 h-6 rounded-full bg-mauve text-cream flex items-center justify-center hover:bg-espresso transition cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveItem(item.id)}
-                        title="Hapus item"
-                        className="ml-1 text-espresso/40 hover:text-red-600 transition cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {/* Kontrol Jumlah */}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onUpdateQty(item.id, qty - 1)}
+                          className="w-6 h-6 rounded-full border border-espresso/25 flex items-center justify-center text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer shrink-0"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <input
+                          type="number"
+                          min="1"
+                          max="1000"
+                          value={qty}
+                          onChange={(e) => {
+                            const val = parseInt(e.target.value, 10);
+                            if (!Number.isNaN(val) && val >= 1) {
+                              onUpdateQty(item.id, Math.min(1000, val));
+                            }
+                          }}
+                          className="w-11 py-0.5 rounded-lg border border-espresso/15 bg-white text-xs font-bold text-espresso text-center focus:outline-none focus:border-mauve [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => onUpdateQty(item.id, qty + 1)}
+                          className="w-6 h-6 rounded-full bg-mauve text-cream flex items-center justify-center hover:bg-espresso transition cursor-pointer shrink-0"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRow(item.id)}
+                          title="Hapus item"
+                          className="ml-1 text-espresso/40 hover:text-red-600 transition cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
-              {/* Jika Belum Login: Tampilkan Peringatan */}
+              {/* Info Otomatis Jika Pesanan Jumlah Besar */}
+              {isBulkOrder && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-2 text-[11px] text-amber-900">
+                  <div className="flex items-start gap-2">
+                    <CalendarClock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <p className="leading-relaxed">
+                      <strong>
+                        {isSuperBulkOrder
+                          ? `Pesanan Skala Besar (${totalItemsCount} pcs):`
+                          : `Pesanan Partai Besar (${totalItemsCount} pcs):`}
+                      </strong>{' '}
+                      Memerlukan waktu persiapan dapur minimal{' '}
+                      <strong>H+{minLeadDays}</strong>. Anda tetap bisa checkout
+                      langsung atau konsultasi paket snack box via WhatsApp.
+                    </p>
+                  </div>
+                  <a
+                    href={buildBulkWhatsappUrl()}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-600 text-white font-semibold hover:bg-emerald-700 transition"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Konsultasi Paket / DP via WhatsApp</span>
+                  </a>
+                </div>
+              )}
+
+              {/* Jika Belum Login */}
               {!user ? (
                 <div className="p-4 rounded-2xl bg-cream border border-mauve/30 text-center space-y-2">
                   <div className="w-9 h-9 rounded-full bg-mauve/15 text-mauve mx-auto flex items-center justify-center">
@@ -420,7 +498,7 @@ export default function CartDrawer({
                   </p>
                 </div>
               ) : (
-                /* Jika Sudah Login: Form Detail & Metode Pembayaran */
+                /* Jika Sudah Login */
                 <div className="space-y-3.5 pt-2 border-t border-espresso/10 text-xs">
                   <h3 className="font-serif text-base font-bold text-espresso">
                     Detail Pesanan & Pembayaran
@@ -455,12 +533,18 @@ export default function CartDrawer({
                   </div>
 
                   <div>
-                    <label className="block font-semibold text-espresso mb-1">
-                      Tanggal Diambil / Dikirim
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-semibold text-espresso">
+                        Tanggal Diambil / Dikirim
+                      </label>
+                      <span className="text-[10px] font-medium text-mauve">
+                        Minimal H+{minLeadDays}
+                      </span>
+                    </div>
                     <input
                       type="date"
                       required
+                      min={minAllowedDate}
                       value={deliveryDate}
                       onChange={(e) => setDeliveryDate(e.target.value)}
                       className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white text-espresso focus:outline-none focus:border-mauve"
@@ -516,7 +600,7 @@ export default function CartDrawer({
                     </div>
                   )}
 
-                  {/* Pilihan Metode Pembayaran: COD atau QRIS */}
+                  {/* Pilihan Metode Pembayaran */}
                   <div>
                     <label className="block font-semibold text-espresso mb-1.5">
                       Metode Pembayaran
@@ -524,7 +608,10 @@ export default function CartDrawer({
                     <div className="grid grid-cols-2 gap-2.5">
                       <button
                         type="button"
-                        onClick={() => setPaymentMethod('cod')}
+                        onClick={() => {
+                          setPaymentMethod('cod');
+                          setProofError('');
+                        }}
                         className={`p-3 rounded-xl border text-left transition cursor-pointer flex items-start gap-2.5 ${
                           paymentMethod === 'cod'
                             ? 'bg-mauve text-cream border-mauve'
@@ -572,6 +659,80 @@ export default function CartDrawer({
                     </div>
                   </div>
 
+                  {/* TAMPIL LANGSUNG SAAT USER MEMILIH QRIS: Gambar QR Code + Upload Bukti Wajib */}
+                  {paymentMethod === 'qris' && (
+                    <div className="p-4 rounded-2xl bg-white border border-mauve/30 space-y-3.5 text-center">
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-bold text-espresso">
+                          Scan QRIS Linds Kit'chen
+                        </p>
+                        <p className="text-[11px] text-espresso/65">
+                          Nominal bayar:{' '}
+                          <strong className="text-mauve">
+                            IDR {totalPrice.toLocaleString('id-ID')}
+                          </strong>
+                        </p>
+                      </div>
+
+                      <div className="w-44 h-44 mx-auto p-3 rounded-2xl border-2 border-dashed border-mauve/40 bg-alabaster flex items-center justify-center">
+                        <img
+                          src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
+                            previewQrisUrl
+                          )}`}
+                          alt="QRIS Linds Kit'chen"
+                          className="w-full h-full object-contain rounded-lg"
+                        />
+                      </div>
+
+                      <p className="text-[10px] text-espresso/60 leading-relaxed">
+                        Scan kode QR di atas menggunakan aplikasi M-Banking / E-Wallet Anda, lalu unggah screenshot bukti pembayarannya di bawah ini.
+                      </p>
+
+                      {/* Upload Bukti Pembayaran (WAJIB) */}
+                      <div className="space-y-1.5 text-left pt-1 border-t border-espresso/10">
+                        <label className="block font-semibold text-espresso">
+                          Upload Bukti Pembayaran{' '}
+                          <span className="text-red-600 font-bold">*</span>
+                        </label>
+                        <label
+                          className={`flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl border border-dashed bg-alabaster/60 text-xs text-espresso hover:bg-cream cursor-pointer transition ${
+                            proofError
+                              ? 'border-red-500 bg-red-50/40'
+                              : 'border-mauve'
+                          }`}
+                        >
+                          <Upload
+                            className={`w-4 h-4 shrink-0 ${
+                              proofError ? 'text-red-600' : 'text-mauve'
+                            }`}
+                          />
+                          <span className="truncate">
+                            {paymentProof
+                              ? paymentProof.name
+                              : 'Pilih foto screenshot bukti bayar QRIS'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/jpg,image/webp"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0] || null;
+                              setPaymentProof(file);
+                              if (file) setProofError('');
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+
+                        {proofError && (
+                          <p className="text-[11px] font-medium text-red-600 flex items-center gap-1.5 pt-0.5">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{proofError}</span>
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <label className="block font-semibold text-espresso mb-1">
                       Catatan Tambahan{' '}
@@ -595,7 +756,9 @@ export default function CartDrawer({
         {!orderSuccess && cart.length > 0 && (
           <div className="p-6 bg-cream border-t border-espresso/10 space-y-4">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-espresso/75 font-medium">Total Pembayaran</span>
+              <span className="text-espresso/75 font-medium">
+                Total Pembayaran ({totalItemsCount} pcs)
+              </span>
               <span className="text-base font-bold text-espresso">
                 IDR {totalPrice.toLocaleString('id-ID')}
               </span>
@@ -617,10 +780,13 @@ export default function CartDrawer({
               <button
                 type="submit"
                 form="checkout-form"
-                className="w-full py-3 rounded-full bg-espresso text-cream font-semibold text-xs hover:bg-mauve transition cursor-pointer"
+                disabled={isSubmitting}
+                className="w-full py-3 rounded-full bg-espresso text-cream font-semibold text-xs hover:bg-mauve transition cursor-pointer disabled:opacity-60"
               >
-                {paymentMethod === 'qris'
-                  ? 'Lanjut ke Pembayaran QRIS'
+                {isSubmitting
+                  ? 'Memproses Pesanan...'
+                  : paymentMethod === 'qris'
+                  ? 'Konfirmasi Pesanan (QRIS)'
                   : 'Konfirmasi Pesanan (COD)'}
               </button>
             )}
