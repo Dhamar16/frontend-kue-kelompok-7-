@@ -143,6 +143,7 @@ export default function CategoryPage() {
               products.filter(
                 (p) => Number(p.category_id) === Number(category.id)
               ).length;
+              const hasProduct = itemCount > 0;
 
             return (
               <div
@@ -183,9 +184,18 @@ export default function CategoryPage() {
                     </button>
                     <button
                       type="button"
+                      disabled={hasProduct}
                       onClick={() => handleDeleteCategory(category.id)}
-                      title="Hapus Kategori"
-                      className="p-2 rounded-full border border-espresso/15 text-espresso/55 hover:text-red-600 hover:border-red-300 transition cursor-pointer"
+                      title={
+                        hasProduct
+                          ? 'Tidak bisa dihapus (${itemCount} produk masih menggunakan kategori ini)'
+                          : 'Hapus Kategori'
+                      }
+                      className={`p-2 rounded-full border transition ${
+                        hasProduct
+                          ? 'border-espresso-10 text-espresso-25 cursor-not-allowed'
+                          : 'border-espresso-15 text-esrpesso-55 hover:text-red-600 hover:border-red-300 cursor-pointer'
+                      }`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
