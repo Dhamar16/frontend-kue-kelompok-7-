@@ -6,6 +6,7 @@ import AdminLayout from './layouts/AdminLayouts';
 // Landing Page
 import HomePage from './pages/landing/HomePage';
 import SimulasiQris from './pages/landing/SimulasiQris';
+import PrivacyPolicy from './pages/landing/PrivacyPolicy';
 
 // Authentication
 import LoginPage from './auth/LoginPage';
@@ -30,6 +31,7 @@ export default function App() {
         {/* Landing Page & Simulasi Pembayaran */}
         <Route path="/" element={<HomePage />} />
         <Route path="/simulasi-bayar/:invoice" element={<SimulasiQris />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicy />} />
 
         {/* Profile & Settings Pelanggan */}
         <Route path="/profile" element={<UserProfilePage isAdmin={false} />} />
