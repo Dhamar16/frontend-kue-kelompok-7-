@@ -3,7 +3,8 @@ import { useOutletContext } from 'react-router-dom';
 import { Plus, Pencil, Trash2, X, Image as ImageIcon } from 'lucide-react';
 import api from '../../api/axios';
 
-const STORAGE_URL = 'http://127.0.0.1:8000/storage';
+const STORAGE_URL = 
+  import.meta.env.VITE_STORAGE_URL || 'http://127.0.0.1:8000/storage';
 const FALLBACK_IMAGE =
   'https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=600&q=80';
 
@@ -163,7 +164,6 @@ export default function ProductPage() {
     }
 
     try {
-      // Gunakan FormData agar file gambar bisa terkirim ke Laravel
       const payload = new FormData();
       payload.append('category_id', Number(selectedCategoryId));
       payload.append('name', formData.name);
@@ -174,7 +174,6 @@ export default function ProductPage() {
         payload.append('description', formData.description);
       }
 
-      // Hanya kirim field 'image' jika user benar-benar memilih file baru
       if (formData.imageFile) {
         payload.append('image', formData.imageFile);
       }
@@ -227,11 +226,11 @@ export default function ProductPage() {
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       {/* Header Halaman */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="font-serif text-3xl font-bold text-espresso">
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-espresso">
             Daftar Kue
           </h1>
           <p className="text-xs text-espresso/65 mt-1">
@@ -242,7 +241,7 @@ export default function ProductPage() {
         <button
           type="button"
           onClick={openAddModal}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-mauve text-cream text-xs font-semibold hover:bg-espresso transition cursor-pointer self-start sm:self-auto"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-mauve text-cream text-xs font-semibold hover:bg-espresso transition cursor-pointer shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>Tambah Kue Baru</span>
@@ -250,11 +249,11 @@ export default function ProductPage() {
       </div>
 
       {/* Tab Filter Kategori */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 -mb-1 md:flex-wrap md:overflow-visible md:pb-0 md:mb-0">
         <button
           type="button"
           onClick={() => setActiveCategory('semua')}
-          className={`px-4 py-1.5 rounded-full text-xs font-medium transition cursor-pointer border ${
+          className={`px-4 py-1.5 rounded-full text-xs font-medium transition cursor-pointer border shrink-0 ${
             activeCategory === 'semua'
               ? 'bg-mauve text-cream border-mauve font-semibold'
               : 'bg-alabaster text-espresso/80 border-espresso/15 hover:border-mauve'
@@ -267,7 +266,7 @@ export default function ProductPage() {
             key={cat.id}
             type="button"
             onClick={() => setActiveCategory(cat.id)}
-            className={`px-4 py-1.5 rounded-full text-xs font-medium transition cursor-pointer border ${
+            className={`px-4 py-1.5 rounded-full text-xs font-medium transition cursor-pointer border shrink-0 ${
               Number(activeCategory) === Number(cat.id)
                 ? 'bg-mauve text-cream border-mauve font-semibold'
                 : 'bg-alabaster text-espresso/80 border-espresso/15 hover:border-mauve'
@@ -284,12 +283,12 @@ export default function ProductPage() {
           Memuat daftar kue...
         </div>
       ) : filteredProducts.length === 0 ? (
-        <div className="bg-alabaster rounded-3xl p-8 text-center border border-espresso/15 text-xs text-espresso/65">
+        <div className="bg-alabaster rounded-3xl p-6 sm:p-8 text-center border border-espresso/15 text-xs text-espresso/65">
           Belum ada produk kue pada kategori ini. Klik tombol{' '}
           <strong>Tambah Kue Baru</strong> untuk menambahkan.
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
           {filteredProducts.map((product) => {
             const isAvailable = product.status === 'tersedia';
             const categoryName =
@@ -324,7 +323,7 @@ export default function ProductPage() {
                 </div>
 
                 {/* Info Produk */}
-                <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+                <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-4">
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-mauve">
                       {categoryName}
@@ -352,7 +351,7 @@ export default function ProductPage() {
                         type="button"
                         onClick={() => handleDeleteProduct(product.id)}
                         title="Hapus Produk"
-                        className="p-1.5 rounded-full border border-espresso/15 text-espresso/50 hover:text-red-600 hover:border-red-300 transition cursor-pointer"
+                        className="p-2 rounded-full border border-espresso/15 text-espresso/50 hover:text-red-600 hover:border-red-300 transition cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -363,11 +362,9 @@ export default function ProductPage() {
                       type="button"
                       onClick={() => handleToggleAvailable(product)}
                       title={
-                        isAvailable
-                          ? 'Tandai Stok Habis'
-                          : 'Aktifkan Kembali'
+                        isAvailable ? 'Tandai Stok Habis' : 'Aktifkan Kembali'
                       }
-                      className={`w-10 h-5.5 rounded-full p-0.5 transition-colors cursor-pointer ${
+                      className={`w-10 h-5.5 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
                         isAvailable ? 'bg-sage' : 'bg-espresso/25'
                       }`}
                     >
@@ -387,23 +384,23 @@ export default function ProductPage() {
 
       {/* Modal Tambah / Edit Kue */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
           <div
             onClick={() => setIsModalOpen(false)}
             className="fixed inset-0 bg-espresso/45 backdrop-blur-xs"
           />
           <form
             onSubmit={handleSaveProduct}
-            className="relative z-10 w-full max-w-md bg-alabaster rounded-3xl p-6 border border-espresso/15 shadow-2xl space-y-4 text-xs"
+            className="relative z-10 w-full max-w-md bg-alabaster rounded-3xl p-4 sm:p-6 border border-espresso/15 shadow-2xl space-y-4 text-xs max-h-[90vh] overflow-y-auto"
           >
-            <div className="flex items-center justify-between border-b border-espresso/10 pb-3">
-              <h3 className="font-serif text-xl font-bold text-espresso">
+            <div className="flex items-center justify-between border-b border-espresso/10 pb-3 gap-2">
+              <h3 className="font-serif text-lg sm:text-xl font-bold text-espresso">
                 {editingProduct ? 'Edit Data Kue' : 'Tambah Kue Baru'}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="w-8 h-8 rounded-full border border-espresso/20 flex items-center justify-center text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer"
+                className="w-8 h-8 rounded-full border border-espresso/20 flex items-center justify-center text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -420,11 +417,11 @@ export default function ProductPage() {
                     setFormData({ ...formData, name: e.target.value })
                   }
                   placeholder="Contoh: Nastar Keju Wisman"
-                  className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
+                  className="w-full px-3.5 py-2.5 sm:py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Kategori</label>
                   <select
@@ -433,7 +430,7 @@ export default function ProductPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, category_id: e.target.value })
                     }
-                    className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
+                    className="w-full px-3.5 py-2.5 sm:py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
                   >
                     {categories.length === 0 ? (
                       <option value="">Belum ada kategori</option>
@@ -457,7 +454,7 @@ export default function ProductPage() {
                       setFormData({ ...formData, price: e.target.value })
                     }
                     placeholder="75000"
-                    className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
+                    className="w-full px-3.5 py-2.5 sm:py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
                   />
                 </div>
               </div>
@@ -485,7 +482,7 @@ export default function ProductPage() {
                     type="file"
                     accept="image/jpeg,image/png,image/jpg,image/webp"
                     onChange={handleFileChange}
-                    className="w-full text-[11px] text-espresso/75 file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-[11px] file:font-semibold file:bg-mauve file:text-cream hover:file:bg-espresso cursor-pointer"
+                    className="w-full min-w-0 text-[11px] text-espresso/75 file:mr-2 sm:file:mr-3 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-[11px] file:font-semibold file:bg-mauve file:text-cream hover:file:bg-espresso cursor-pointer"
                   />
                 </div>
               </div>
@@ -525,18 +522,18 @@ export default function ProductPage() {
               </div>
             </div>
 
-            <div className="pt-2 flex justify-end gap-2">
+            <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="px-4 py-2 rounded-full border border-espresso/20 text-espresso hover:bg-cream cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-full border border-espresso/20 text-espresso hover:bg-cream cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-5 py-2 rounded-full bg-espresso text-cream font-semibold hover:bg-mauve transition cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto px-5 py-2.5 sm:py-2 rounded-full bg-espresso text-cream font-semibold hover:bg-mauve transition cursor-pointer disabled:opacity-60"
               >
                 {isSubmitting ? 'Menyimpan...' : 'Simpan Kue'}
               </button>

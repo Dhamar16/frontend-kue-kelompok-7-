@@ -7,6 +7,7 @@ export const formatRupiah = (angka) => {
 };
 
 export const formatTanggal = (tanggal) => {
+  if(!tanggal) return '-';
   return new Date(tanggal).toLocaleDateString('id-ID', {
     day: 'numeric',
     month: 'long',

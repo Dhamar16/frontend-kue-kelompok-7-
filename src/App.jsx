@@ -21,6 +21,7 @@ import DashboardPage from './pages/admin/DashboardPage';
 import OrderPage from './pages/admin/OrderPage';
 import ProductPage from './pages/admin/ProductPage';
 import CategoryPage from './pages/admin/CategoryPage';
+import CustomersPage from './pages/admin/CustomerPage';
 
 export default function App() {
   return (
@@ -53,6 +54,7 @@ export default function App() {
             <Route path="/admin/orders" element={<OrderPage />} />
             <Route path="/admin/products" element={<ProductPage />} />
             <Route path="/admin/categories" element={<CategoryPage />} />
+            <Route path="/admin/customer" element={<CustomersPage/>} />
             <Route
               path="/admin/profile"
               element={<UserProfilePage isAdmin={true} />}

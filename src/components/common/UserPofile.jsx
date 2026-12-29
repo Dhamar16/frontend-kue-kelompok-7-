@@ -12,6 +12,9 @@ import {
   AlertTriangle,
   X,
   XCircle,
+  Clock,
+  Send,
+  ShieldCheck,
 } from 'lucide-react';
 import api from '../../api/axios';
 
@@ -21,12 +24,14 @@ export default function UserProfilePage({ isAdmin = false }) {
     email: isAdmin ? 'admin@gmail.com' : 'pelanggan@gmail.com',
     phone: '',
     role: isAdmin ? 'admin' : 'pelanggan',
+    phone_verified_at: null,
   };
 
   const nameParts = (storedUser.name || '').trim().split(' ');
   const initialFirst = nameParts[0] || '';
   const initialLast = nameParts.slice(1).join(' ') || '';
 
+  const [currentUser, setCurrentUser] = useState(storedUser);
   const [firstName, setFirstName] = useState(initialFirst);
   const [lastName, setLastName] = useState(initialLast);
   const [email, setEmail] = useState(storedUser.email || '');
@@ -35,6 +40,14 @@ export default function UserProfilePage({ isAdmin = false }) {
   const [savedNotice, setSavedNotice] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  // State Verifikasi OTP WhatsApp
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [otpFeedback, setOtpFeedback] = useState(null); // { type: 'success' | 'error', message }
+  const [cooldown, setCooldown] = useState(0);
+
   // State Riwayat Pesanan & Modal Pembatalan (Khusus Pelanggan)
   const [orders, setOrders] = useState([]);
   const [isLoadingOrders, setIsLoadingOrders] = useState(false);
@@ -42,6 +55,44 @@ export default function UserProfilePage({ isAdmin = false }) {
   const [isCancelling, setIsCancelling] = useState(false);
 
   const initials = `${firstName?.[0] || 'L'}${lastName?.[0] || 'K'}`.toUpperCase();
+  const isPhoneVerified = Boolean(currentUser?.phone_verified_at);
+
+  // Sinkronkan data user terbaru dari server (agar status verifikasi WA selalu up-to-date)
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchCurrentUser = async () => {
+      try {
+        const res = await api.get('/user');
+        if (!isMounted || !res.data) return;
+
+        setCurrentUser(res.data);
+        localStorage.setItem('user', JSON.stringify(res.data));
+
+        const parts = (res.data.name || '').trim().split(' ');
+        setFirstName(parts[0] || '');
+        setLastName(parts.slice(1).join(' ') || '');
+        setEmail(res.data.email || '');
+        setPhone(res.data.phone || '');
+      } catch (err) {
+        // Abaikan jika gagal memuat sementara
+      }
+    };
+
+    fetchCurrentUser();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Hitung mundur cooldown tombol kirim ulang OTP
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
 
   // Ambil daftar pesanan pelanggan & sinkronkan status otomatis tiap 10 detik
   useEffect(() => {
@@ -76,6 +127,7 @@ export default function UserProfilePage({ isAdmin = false }) {
     setIsSaving(true);
     setErrorMsg('');
     setSavedNotice(false);
+    setOtpFeedback(null);
 
     const fullName = `${firstName} ${lastName}`.trim();
 
@@ -87,13 +139,21 @@ export default function UserProfilePage({ isAdmin = false }) {
       });
 
       const updatedUser = res.data.user || {
-        ...storedUser,
+        ...currentUser,
         name: fullName,
         email,
         phone,
       };
 
+      setCurrentUser(updatedUser);
       localStorage.setItem('user', JSON.stringify(updatedUser));
+
+      // Jika nomor berubah sehingga verifikasi di-reset, reset juga form OTP
+      if (!updatedUser.phone_verified_at) {
+        setOtpSent(false);
+        setOtpCode('');
+      }
+
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 3000);
     } catch (error) {
@@ -102,6 +162,73 @@ export default function UserProfilePage({ isAdmin = false }) {
       );
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  // Kirim kode OTP ke WhatsApp pelanggan
+  const handleSendOtp = async () => {
+    setIsSendingOtp(true);
+    setOtpFeedback(null);
+
+    try {
+      const res = await api.post('/otp/send');
+      setOtpSent(true);
+      setCooldown(60);
+      setOtpFeedback({
+        type: 'success',
+        message:
+          res.data?.message || 'Kode OTP berhasil dikirim ke WhatsApp Anda.',
+      });
+    } catch (error) {
+      setOtpFeedback({
+        type: 'error',
+        message:
+          error.response?.data?.message || 'Gagal mengirim kode OTP WhatsApp.',
+      });
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
+  // Verifikasi 6 digit kode OTP
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    if (otpCode.length !== 6) {
+      setOtpFeedback({
+        type: 'error',
+        message: 'Masukkan 6 digit kode OTP.',
+      });
+      return;
+    }
+
+    setIsVerifyingOtp(true);
+    setOtpFeedback(null);
+
+    try {
+      const res = await api.post('/otp/verify', { code: otpCode });
+      const updatedUser = res.data?.user || {
+        ...currentUser,
+        phone_verified_at: new Date().toISOString(),
+      };
+
+      setCurrentUser(updatedUser);
+      localStorage.setItem('user', JSON.stringify(updatedUser));
+      setOtpSent(false);
+      setOtpCode('');
+      setCooldown(0);
+      setOtpFeedback({
+        type: 'success',
+        message:
+          res.data?.message || 'Nomor WhatsApp berhasil diverifikasi!',
+      });
+    } catch (error) {
+      setOtpFeedback({
+        type: 'error',
+        message:
+          error.response?.data?.message || 'Kode OTP tidak valid atau kedaluwarsa.',
+      });
+    } finally {
+      setIsVerifyingOtp(false);
     }
   };
 
@@ -201,104 +328,211 @@ export default function UserProfilePage({ isAdmin = false }) {
 
             <div>
               <h2 className="font-serif text-lg font-bold text-espresso">
-                {`${firstName} ${lastName}`.trim() || storedUser.name}
+                {`${firstName} ${lastName}`.trim() || currentUser.name}
               </h2>
               <p className="text-xs text-espresso/60 mt-0.5">{email}</p>
               {phone && (
                 <p className="text-xs text-espresso/60 mt-0.5">{phone}</p>
               )}
               <p className="text-[11px] font-medium text-mauve mt-1.5">
-                {isAdmin ? 'Admin Pengelola Toko' : 'Pelanggan Setia'}
+                {isAdmin ? 'Admin Pengelola Toko' : 'Pelanggan'}
               </p>
             </div>
           </div>
 
-          {/* Kolom Kanan: Form Informasi Akun */}
-          <form
-            onSubmit={handleSaveChanges}
-            className="lg:col-span-8 bg-alabaster rounded-3xl p-7 border border-espresso/15 space-y-4 text-xs shadow-2xs"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="font-serif text-lg font-bold text-espresso">
-                Informasi Pribadi
-              </h2>
-              {savedNotice && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sage">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Tersimpan ke database!
-                </span>
-              )}
-            </div>
+          {/* Kolom Kanan: Form Informasi Akun + Verifikasi WA */}
+          <div className="lg:col-span-8 space-y-5">
+            <form
+              onSubmit={handleSaveChanges}
+              className="bg-alabaster rounded-3xl p-7 border border-espresso/15 space-y-4 text-xs shadow-2xs"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="font-serif text-lg font-bold text-espresso">
+                  Informasi Pribadi
+                </h2>
+                {savedNotice && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sage">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Tersimpan ke database!
+                  </span>
+                )}
+              </div>
 
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
-                {errorMsg}
+              {errorMsg && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+                  {errorMsg}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-espresso mb-1.5">
+                    Nama Depan
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-espresso/20 bg-white text-espresso focus:outline-none focus:border-mauve"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-espresso mb-1.5">
+                    Nama Belakang
+                  </label>
+                  <input
+                    type="text"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-espresso/20 bg-white text-espresso focus:outline-none focus:border-mauve"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-espresso mb-1.5">
+                  Email
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-espresso/20 bg-white text-espresso focus:outline-none focus:border-mauve"
+                />
+              </div>
+
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label className="block font-semibold text-espresso">
+                    Nomor Telepon / WhatsApp
+                  </label>
+
+                  {!isAdmin && (
+                    isPhoneVerified ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Terverifikasi
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                        <Clock className="w-3 h-3" />
+                        Belum Diverifikasi
+                      </span>
+                    )
+                  )}
+                </div>
+
+                <input
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="Contoh: 081234567890"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-espresso/20 bg-white text-espresso focus:outline-none focus:border-mauve"
+                />
+              </div>
+
+              <div className="pt-2">
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="px-6 py-2.5 rounded-xl bg-mauve text-cream font-semibold hover:bg-espresso transition cursor-pointer disabled:opacity-60"
+                >
+                  {isSaving ? 'Menyimpan...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+
+            {/* Bagian Verifikasi OTP WhatsApp (Khusus Pelanggan) */}
+            {!isAdmin && (
+              <div className="bg-alabaster rounded-3xl p-6 sm:p-7 border border-espresso/15 space-y-4 text-xs shadow-2xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className={`w-9 h-9 rounded-full flex items-center justify-center ${
+                        isPhoneVerified
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-amber-100 text-amber-700'
+                      }`}
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="font-serif text-base font-bold text-espresso">
+                        Verifikasi Nomor WhatsApp
+                      </h3>
+                      <p className="text-[11px] text-espresso/60">
+                        {isPhoneVerified
+                          ? `Nomor ${currentUser.phone} sudah terverifikasi via OTP.`
+                          : 'Pastikan nomor WhatsApp sudah disimpan, lalu kirim kode OTP 6 digit.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {!isPhoneVerified && (
+                    <button
+                      type="button"
+                      onClick={handleSendOtp}
+                      disabled={isSendingOtp || cooldown > 0 || !currentUser.phone}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-espresso text-cream font-semibold hover:bg-mauve transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>
+                        {isSendingOtp
+                          ? 'Mengirim...'
+                          : cooldown > 0
+                          ? `Kirim Ulang (${cooldown}d)`
+                          : otpSent
+                          ? 'Kirim Ulang OTP'
+                          : 'Kirim OTP'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {otpFeedback && (
+                  <div
+                    className={`p-3 rounded-xl border text-xs ${
+                      otpFeedback.type === 'success'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-red-50 border-red-200 text-red-700'
+                    }`}
+                  >
+                    {otpFeedback.message}
+                  </div>
+                )}
+
+                {!isPhoneVerified && otpSent && (
+                  <form
+                    onSubmit={handleVerifyOtp}
+                    className="flex flex-wrap items-center gap-3 pt-1"
+                  >
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={(e) =>
+                        setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                      }
+                      placeholder="Masukkan 6 digit OTP"
+                      className="flex-1 min-w-[180px] px-4 py-2.5 rounded-xl border border-espresso/20 bg-white text-espresso tracking-[0.25em] font-semibold text-center focus:outline-none focus:border-mauve"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isVerifyingOtp || otpCode.length !== 6}
+                      className="px-5 py-2.5 rounded-xl bg-mauve text-cream font-semibold hover:bg-espresso transition cursor-pointer disabled:opacity-50"
+                    >
+                      {isVerifyingOtp ? 'Memverifikasi...' : 'Verifikasi'}
+                    </button>
+                  </form>
+                )}
               </div>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block font-semibold text-espresso mb-1.5">
-                  Nama Depan
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-espresso/20 bg-white text-espresso focus:outline-none focus:border-mauve"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-espresso mb-1.5">
-                  Nama Belakang
-                </label>
-                <input
-                  type="text"
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-espresso/20 bg-white text-espresso focus:outline-none focus:border-mauve"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-espresso mb-1.5">
-                Email
-              </label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-espresso/20 bg-white text-espresso focus:outline-none focus:border-mauve"
-              />
-            </div>
-
-            <div>
-              <label className="block font-semibold text-espresso mb-1.5">
-                Nomor Telepon / WhatsApp
-              </label>
-              <input
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="Contoh: 081234567890"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-espresso/20 bg-white text-espresso focus:outline-none focus:border-mauve"
-              />
-            </div>
-
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="px-6 py-2.5 rounded-xl bg-mauve text-cream font-semibold hover:bg-espresso transition cursor-pointer disabled:opacity-60"
-              >
-                {isSaving ? 'Menyimpan...' : 'Save Changes'}
-              </button>
-            </div>
-          </form>
+          </div>
         </div>
 
         {/* Bagian Riwayat Pesanan Pelanggan */}

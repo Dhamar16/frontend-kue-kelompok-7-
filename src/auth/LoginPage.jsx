@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, ArrowLeft } from 'lucide-react';
+import { GoogleLogin } from '@react-oauth/google';
 import logo from '../assets/logo.png';
 import api from '../api/axios';
 
@@ -12,35 +13,36 @@ export default function LoginPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
+  const saveAuthAndRedirect = (response) => {
+    const resData = response.data.data || response.data;
+    const token = resData.token || resData.access_token;
+    const user = resData.user;
+
+    if (token && user) {
+      localStorage.setItem('token', token);
+      localStorage.setItem('user', JSON.stringify(user));
+
+      if (user.role === 'admin') {
+        navigate('/admin/dashboard');
+      } else {
+        navigate('/');
+      }
+    } else {
+      setErrorMsg('Format respons server tidak sesuai.');
+    }
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setErrorMsg('');
     setIsLoading(true);
 
     try {
-      // Sesuaikan key 'email' jika di AuthController kamu menggunakan 'login' atau 'identifier'
       const response = await api.post('/login', {
         email: identifier,
         password: password,
       });
-
-      // Menangani struktur respons Laravel (baik langsung di data maupun dibungkus data.data)
-      const resData = response.data.data || response.data;
-      const token = resData.token || resData.access_token;
-      const user = resData.user;
-
-      if (token && user) {
-        localStorage.setItem('token', token);
-        localStorage.setItem('user', JSON.stringify(user));
-
-        if (user.role === 'admin') {
-          navigate('/admin/dashboard');
-        } else {
-          navigate('/');
-        }
-      } else {
-        setErrorMsg('Format respons server tidak sesuai.');
-      }
+      saveAuthAndRedirect(response);
     } catch (error) {
       const message =
         error.response?.data?.message ||
@@ -49,6 +51,29 @@ export default function LoginPage() {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleGoogleSuccess = async (credentialResponse) => {
+    setErrorMsg('');
+    setIsLoading(true);
+
+    try {
+      const response = await api.post('/auth/google', {
+        credential: credentialResponse.credential,
+      });
+      saveAuthAndRedirect(response);
+    } catch (error) {
+      const message =
+        error.response?.data?.message ||
+        'Gagal masuk dengan Google. Silakan coba lagi.';
+      setErrorMsg(message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleGoogleError = () => {
+    setErrorMsg('Login Google dibatalkan atau gagal. Silakan coba lagi.');
   };
 
   return (
@@ -82,7 +107,7 @@ export default function LoginPage() {
           </div>
 
           <p className="text-[11px] text-center text-cream/70">
-            &copy; 2026 Kelompok 7
+            &copy; 2026 Linds Kitchen 
           </p>
         </div>
 
@@ -151,6 +176,24 @@ export default function LoginPage() {
               </button>
             </div>
           </form>
+
+          {/* Pemisah */}
+          <div className="flex items-center gap-3 my-5">
+            <div className="flex-1 h-px bg-espresso/15" />
+            <span className="text-[11px] text-espresso/50">atau</span>
+            <div className="flex-1 h-px bg-espresso/15" />
+          </div>
+
+          {/* Tombol Login Google */}
+          <div className="flex justify-center">
+            <GoogleLogin
+              onSuccess={handleGoogleSuccess}
+              onError={handleGoogleError}
+              shape="pill"
+              text="signin_with"
+              locale="id"
+            />
+          </div>
 
           <p className="text-center text-xs text-espresso/70 mt-6">
             Belum punya akun?{' '}

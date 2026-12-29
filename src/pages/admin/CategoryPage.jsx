@@ -24,7 +24,6 @@ export default function CategoryPage() {
         api.get('/products'),
       ]);
 
-      // Menangani struktur respons Laravel (langsung array atau dibungkus .data)
       const catList = Array.isArray(catRes.data)
         ? catRes.data
         : catRes.data?.data || [];
@@ -104,11 +103,11 @@ export default function CategoryPage() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 sm:space-y-6">
       {/* Header Halaman */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="font-serif text-3xl font-bold text-espresso">
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-espresso">
             Kategori Kue
           </h1>
           <p className="text-xs text-espresso/65 mt-1">
@@ -119,7 +118,7 @@ export default function CategoryPage() {
         <button
           type="button"
           onClick={openAddModal}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-mauve text-cream text-xs font-semibold hover:bg-espresso transition cursor-pointer self-start sm:self-auto"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-mauve text-cream text-xs font-semibold hover:bg-espresso transition cursor-pointer shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>Kategori Baru</span>
@@ -132,26 +131,26 @@ export default function CategoryPage() {
           Memuat data kategori...
         </div>
       ) : filteredCategories.length === 0 ? (
-        <div className="bg-alabaster rounded-3xl p-8 text-center border border-espresso/15 text-xs text-espresso/65">
+        <div className="bg-alabaster rounded-3xl p-6 sm:p-8 text-center border border-espresso/15 text-xs text-espresso/65">
           Belum ada kategori kue. Klik tombol <strong>Kategori Baru</strong> untuk menambahkan.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
           {filteredCategories.map((category) => {
             const itemCount =
               category.products_count ??
               products.filter(
                 (p) => Number(p.category_id) === Number(category.id)
               ).length;
-              const hasProduct = itemCount > 0;
+            const hasProduct = itemCount > 0;
 
             return (
               <div
                 key={category.id}
-                className="bg-alabaster rounded-3xl p-4 border border-espresso/15 flex items-center gap-5 shadow-xs hover:shadow-md transition"
+                className="bg-alabaster rounded-3xl p-3.5 sm:p-4 border border-espresso/15 flex items-center gap-4 sm:gap-5 shadow-xs hover:shadow-md transition"
               >
                 {/* Foto Kategori */}
-                <div className="w-28 h-28 rounded-2xl overflow-hidden bg-cream shrink-0 border border-espresso/10">
+                <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-2xl overflow-hidden bg-cream shrink-0 border border-espresso/10">
                   <img
                     src={
                       category.image ||
@@ -163,9 +162,9 @@ export default function CategoryPage() {
                 </div>
 
                 {/* Detail & Aksi */}
-                <div className="flex-1 min-w-0 space-y-3">
+                <div className="flex-1 min-w-0 space-y-2.5 sm:space-y-3">
                   <div>
-                    <h3 className="font-serif text-xl font-bold text-espresso truncate">
+                    <h3 className="font-serif text-lg sm:text-xl font-bold text-espresso truncate">
                       {category.name}
                     </h3>
                     <p className="text-xs text-espresso/65 mt-0.5">
@@ -177,7 +176,7 @@ export default function CategoryPage() {
                     <button
                       type="button"
                       onClick={() => openEditModal(category)}
-                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-espresso/20 text-xs font-medium text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full border border-espresso/20 text-xs font-medium text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer"
                     >
                       <Pencil className="w-3 h-3" />
                       <span>Edit</span>
@@ -188,13 +187,13 @@ export default function CategoryPage() {
                       onClick={() => handleDeleteCategory(category.id)}
                       title={
                         hasProduct
-                          ? 'Tidak bisa dihapus (${itemCount} produk masih menggunakan kategori ini)'
+                          ? `Tidak bisa dihapus (${itemCount} produk masih menggunakan kategori ini)`
                           : 'Hapus Kategori'
                       }
                       className={`p-2 rounded-full border transition ${
                         hasProduct
-                          ? 'border-espresso-10 text-espresso-25 cursor-not-allowed'
-                          : 'border-espresso-15 text-esrpesso-55 hover:text-red-600 hover:border-red-300 cursor-pointer'
+                          ? 'border-espresso/10 text-espresso/25 cursor-not-allowed'
+                          : 'border-espresso/15 text-espresso/55 hover:text-red-600 hover:border-red-300 cursor-pointer'
                       }`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -209,23 +208,23 @@ export default function CategoryPage() {
 
       {/* Modal Tambah / Edit Kategori */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
           <div
             onClick={() => setIsModalOpen(false)}
             className="fixed inset-0 bg-espresso/45 backdrop-blur-xs"
           />
           <form
             onSubmit={handleSaveCategory}
-            className="relative z-10 w-full max-w-md bg-alabaster rounded-3xl p-6 border border-espresso/15 shadow-2xl space-y-4 text-xs"
+            className="relative z-10 w-full max-w-md bg-alabaster rounded-3xl p-4 sm:p-6 border border-espresso/15 shadow-2xl space-y-4 text-xs max-h-[90vh] overflow-y-auto"
           >
-            <div className="flex items-center justify-between border-b border-espresso/10 pb-3">
-              <h3 className="font-serif text-xl font-bold text-espresso">
+            <div className="flex items-center justify-between border-b border-espresso/10 pb-3 gap-2">
+              <h3 className="font-serif text-lg sm:text-xl font-bold text-espresso">
                 {editingCategory ? 'Edit Kategori' : 'Tambah Kategori Baru'}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="w-8 h-8 rounded-full border border-espresso/20 flex items-center justify-center text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer"
+                className="w-8 h-8 rounded-full border border-espresso/20 flex items-center justify-center text-espresso hover:bg-espresso hover:text-cream transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -242,7 +241,7 @@ export default function CategoryPage() {
                     setFormData({ ...formData, name: e.target.value })
                   }
                   placeholder="Contoh: Kue Ulang Tahun"
-                  className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
+                  className="w-full px-3.5 py-2.5 sm:py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
                 />
               </div>
 
@@ -258,23 +257,23 @@ export default function CategoryPage() {
                     setFormData({ ...formData, image: e.target.value })
                   }
                   placeholder="https://..."
-                  className="w-full px-3.5 py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
+                  className="w-full px-3.5 py-2.5 sm:py-2 rounded-xl border border-espresso/20 bg-white focus:outline-none focus:border-mauve"
                 />
               </div>
             </div>
 
-            <div className="pt-2 flex justify-end gap-2">
+            <div className="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="px-4 py-2 rounded-full border border-espresso/20 text-espresso hover:bg-cream cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-full border border-espresso/20 text-espresso hover:bg-cream cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-5 py-2 rounded-full bg-espresso text-cream font-semibold hover:bg-mauve transition cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto px-5 py-2.5 sm:py-2 rounded-full bg-espresso text-cream font-semibold hover:bg-mauve transition cursor-pointer disabled:opacity-60"
               >
                 {isSubmitting ? 'Menyimpan...' : 'Simpan Kategori'}
               </button>

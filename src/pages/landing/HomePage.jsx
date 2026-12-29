@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Navbar from '../../components/landing/Navbar';
 import HeroSection from '../../components/landing/HeroSection';
+import AboutSection from '../../components/landing/AboutSection';
 import FeaturesSection from '../../components/landing/FeatureSection';
 import MenuSection from '../../components/landing/MenuSection';
 import TestimonialSection from '../../components/landing/Testimonial';
@@ -52,6 +53,7 @@ export default function HomePage() {
 
       <main>
         <HeroSection />
+        <AboutSection />
         <FeaturesSection />
         <MenuSection onAddToCart={handleAddToCart} />
         <TestimonialSection />

@@ -88,7 +88,7 @@ export default function RegisterPage() {
           </div>
 
           <p className="text-[11px] text-center text-cream/70">
-            &copy; 2026 Kelompok 7
+            &copy; 2026 Linds Kitchen
           </p>
         </div>
 

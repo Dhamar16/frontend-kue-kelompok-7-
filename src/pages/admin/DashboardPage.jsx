@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import api from '../../api/axios';
-import { formatRupiah } from '../../utils/fotmat';
+import { formatRupiah, formatTanggal } from '../../utils/fotmat';
 import RecentOrders from '../../components/admin/RecentOrders';
 
 export default function DashboardPage() {
@@ -78,7 +78,7 @@ export default function DashboardPage() {
     const maxVal = Math.max(...totals, 0);
     const width = 500;
     const bottomY = 88; // Posisi garis datar saat belum ada pesanan
-    const topY = 15;    // Posisi puncak tertinggi kurva
+    const topY = 15; // Posisi puncak tertinggi kurva
 
     const points = totals.map((val, idx) => {
       const x = Math.round((idx / (days - 1)) * width);
@@ -130,10 +130,10 @@ export default function DashboardPage() {
   }));
 
   return (
-    <div className="space-y-7 max-w-6xl mx-auto">
+    <div className="space-y-5 sm:space-y-7 max-w-6xl mx-auto">
       {/* Header Judul */}
       <div>
-        <h2 className="text-3xl font-serif font-bold text-espresso">
+        <h2 className="text-2xl sm:text-3xl font-serif font-bold text-espresso">
           Ringkasan Usaha
         </h2>
         <p className="text-xs sm:text-sm text-espresso/75 mt-1">
@@ -142,75 +142,75 @@ export default function DashboardPage() {
       </div>
 
       {/* Baris 1: 3 Kartu Statistik */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
         {/* Kartu 1: Pesanan Baru */}
-        <div className="bg-white rounded-2xl p-5 shadow-xs border border-espresso/10 flex flex-col justify-between min-h-[125px]">
-          <div className="flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-espresso/10 flex flex-col justify-between min-h-[112px] sm:min-h-[125px]">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-espresso/80">
               Pesanan Baru
             </span>
-            <span className="px-3 py-0.5 rounded-full text-[11px] font-medium bg-mauve/25 text-espresso">
+            <span className="px-3 py-0.5 rounded-full text-[11px] font-medium bg-mauve/25 text-espresso shrink-0">
               Pending
             </span>
           </div>
-          <div className="flex items-end justify-between mt-3">
-            <div>
-              <p className="text-2xl font-bold text-espresso">
+          <div className="flex items-end justify-between gap-2 mt-3">
+            <div className="min-w-0">
+              <p className="text-xl sm:text-2xl font-bold text-espresso">
                 {isLoading ? '...' : pendingCount}
               </p>
               <p className="text-[11px] text-espresso/50 mt-1">
                 Menunggu konfirmasi
               </p>
             </div>
-            <span className="w-8 h-8 rounded-full bg-mauve shrink-0" />
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-mauve shrink-0" />
           </div>
         </div>
 
         {/* Kartu 2: Pendapatan Bulan Ini */}
-        <div className="bg-white rounded-2xl p-5 shadow-xs border border-espresso/10 flex flex-col justify-between min-h-[125px]">
-          <div className="flex items-center justify-between">
+        <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-espresso/10 flex flex-col justify-between min-h-[112px] sm:min-h-[125px]">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-espresso/80">
               Pendapatan Bulan Ini
             </span>
-            <span className="px-3 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-200/80 text-emerald-900">
+            <span className="px-3 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-200/80 text-emerald-900 shrink-0">
               Selesai
             </span>
           </div>
-          <div className="flex items-end justify-between mt-3">
-            <p className="text-2xl font-bold text-espresso">
+          <div className="flex items-end justify-between gap-2 mt-3">
+            <p className="text-xl sm:text-2xl font-bold text-espresso truncate">
               {isLoading ? '...' : formatRupiah(totalRevenue)}
             </p>
-            <span className="w-8 h-8 rounded-full bg-mauve shrink-0" />
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-mauve shrink-0" />
           </div>
         </div>
 
         {/* Kartu 3: Total Pesanan Selesai */}
-        <div className="bg-white rounded-2xl p-5 shadow-xs border border-espresso/10 flex flex-col justify-between min-h-[125px]">
-          <div className="flex items-center justify-between">
+        <div className="sm:col-span-2 lg:col-span-1 bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-espresso/10 flex flex-col justify-between min-h-[112px] sm:min-h-[125px]">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-espresso/80">
               Total Pesanan Selesai
             </span>
-            <span className="px-3 py-0.5 rounded-full text-[11px] font-medium bg-mauve/25 text-espresso">
+            <span className="px-3 py-0.5 rounded-full text-[11px] font-medium bg-mauve/25 text-espresso shrink-0">
               Bulan Ini
             </span>
           </div>
-          <div className="flex items-end justify-between mt-3">
-            <p className="text-2xl font-bold text-espresso">
+          <div className="flex items-end justify-between gap-2 mt-3">
+            <p className="text-xl sm:text-2xl font-bold text-espresso">
               {isLoading ? '...' : completedOrders.length}
             </p>
-            <span className="w-8 h-8 rounded-full bg-mauve shrink-0" />
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-mauve shrink-0" />
           </div>
         </div>
       </div>
 
       {/* Baris 2: Grafik Penjualan Mingguan & Jadwal Produksi */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
         {/* Kartu Grafik Area */}
-        <div className="lg:col-span-7 bg-white rounded-2xl p-5 shadow-xs border border-espresso/10 flex flex-col justify-between">
+        <div className="lg:col-span-7 bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-espresso/10 flex flex-col justify-between">
           <p className="text-xs font-medium text-espresso/85 mb-3">
             Grafik Penjualan Mingguan
           </p>
-          <div className="w-full h-24">
+          <div className="w-full h-32 sm:h-28 lg:h-24">
             <svg
               viewBox="0 0 500 100"
               preserveAspectRatio="none"
@@ -235,7 +235,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Kartu Jadwal Produksi Hari Ini */}
-        <div className="lg:col-span-5 bg-white rounded-2xl p-5 shadow-xs border border-espresso/10">
+        <div className="lg:col-span-5 bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-espresso/10">
           <h3 className="text-xs font-bold text-espresso mb-3">
             Jadwal Produksi Hari Ini
           </h3>
@@ -253,13 +253,18 @@ export default function DashboardPage() {
                   : order.invoice_code;
 
                 return (
-                  <div key={order.id} className="relative text-xs text-espresso">
+                  <div
+                    key={order.id}
+                    className="relative text-xs text-espresso leading-relaxed"
+                  >
                     <span
-                      className={`absolute -left-6 top-0.5 w-3.5 h-3.5 rounded-full border border-mauve ${
+                      className={`absolute -left-6 top-1 w-3.5 h-3.5 rounded-full border border-mauve ${
                         index === 0 ? 'bg-mauve' : 'bg-white'
                       }`}
                     />
-                    <span className="font-bold">{order.pickup_date}</span>{' '}
+                    <span className="font-bold">
+                      {order.pickup_date ? formatTanggal(order.pickup_date) : '-'}
+                    </span>{' '}
                     <span className="text-espresso/85">- {itemSummary}</span>
                   </div>
                 );

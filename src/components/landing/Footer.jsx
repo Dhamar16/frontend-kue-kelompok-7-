@@ -126,7 +126,7 @@ export default function Footer() {
 
         {/* Baris Bawah: Copyright & Tombol Kembali ke Atas */}
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-cream/60">
-          <p>&copy; 2026 Kelompok 7. Hak Cipta Dilindungi.</p>
+          <p>&copy; 2026 Linds Kitchen. Hak Cipta Dilindungi.</p>
 
           <button
             type="button"
