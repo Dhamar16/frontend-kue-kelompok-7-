@@ -106,7 +106,7 @@ export default function Footer() {
               <li className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-mauve shrink-0 mt-0.5" />
                 <span className="leading-relaxed">
-                  Jl. Melati No. 14, Banyuwangi, Jawa Timur
+                  Jl. Meliwis. Genteng Sawahan, Banyuwangi, Jawa Timur
                 </span>
               </li>
               <li className="flex items-center gap-2.5">
@@ -117,7 +117,7 @@ export default function Footer() {
                   rel="noreferrer"
                   className="hover:text-white transition"
                 >
-                  +62 812-3456-7890
+                  +62-812-4929-8700
                 </a>
               </li>
             </ul>
